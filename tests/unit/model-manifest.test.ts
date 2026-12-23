@@ -19,8 +19,8 @@ const manifestSchema = z.object({
     z.object({
       id: z.string(),
       fileName: z.string(),
-      url: z.string().url(),
-      mirrorUrls: z.array(z.string().url()).min(1),
+      url: z.url(),
+      mirrorUrls: z.array(z.url()).min(1),
       byteSize: z.number().int().positive(),
       sha256: z.string(),
       label: z.string(),

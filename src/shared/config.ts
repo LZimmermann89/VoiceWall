@@ -4,7 +4,7 @@
  *
  * Das Format ist bewusst kompatibel erweiterbar:
  * `schemaVersion` steuert spaetere Migrationen, und alle Objekte
- * parsen mit `passthrough`, sodass unbekannte (neuere) Felder beim
+ * parsen mit `loose`, sodass unbekannte (neuere) Felder beim
  * Lesen-Aendern-Schreiben erhalten bleiben statt verloren zu gehen.
  *
  * Dieses Modul bleibt plattformneutral (nur zod, kein Node/Electron/DOM).
@@ -90,7 +90,7 @@ export function isValidHotkeyAccelerator(value: string): boolean {
 
 /** Zod-Schema fuer einen gueltigen Hotkey-Accelerator (deutsche Meldung). */
 export const hotkeyAcceleratorSchema = z.string().min(1).refine(isValidHotkeyAccelerator, {
-  message:
+  error:
     'Ungültige Tastenkombination. Bitte mindestens eine Modifier-Taste (z. B. CommandOrControl, Alt, Shift) und genau eine Taste angeben, etwa "CommandOrControl+Shift+D".',
 });
 
@@ -126,7 +126,7 @@ export const globalConfigSchema = z
          */
         notizAccelerator: hotkeyAcceleratorSchema.nullable().default(null),
       })
-      .passthrough(),
+      .loose(),
     clipboard: z
       .object({
         /** Bisherigen Zwischenablage-Inhalt nach dem Einfuegen wiederherstellen. */
@@ -134,7 +134,7 @@ export const globalConfigSchema = z
         /** Verzoegerung bis zur Wiederherstellung in Millisekunden. */
         restoreDelayMs: z.number().int().min(200).max(10_000),
       })
-      .passthrough(),
+      .loose(),
     /** Absolute Pfade aller bekannten Firmenordner (Main validiert beim Laden). */
     firmen: z.array(z.string().min(1).max(2048)).max(200).default([]),
     /** Absoluter Pfad der aktiven Firma oder null. */
@@ -183,7 +183,7 @@ export const globalConfigSchema = z
         // Kontaktverzeichnis, um ueberhaupt sinnvoll zu sein.
         mailbefehl: z.boolean().default(false),
       })
-      .passthrough()
+      .loose()
       .default({
         fuellwoerterEntfernen: true,
         wortdopplungenEntfernen: false,
@@ -202,7 +202,7 @@ export const globalConfigSchema = z
      */
     uiSprache: z.enum(['de', 'en']).catch('de').default('de'),
   })
-  .passthrough();
+  .loose();
 
 export type GlobalConfig = z.infer<typeof globalConfigSchema>;
 

@@ -64,14 +64,14 @@ Attributionen (Pflicht-Hinweise):
    Copyright (c) Meta Platforms, Inc. and affiliates. Lizenz: MIT.
    https://github.com/facebook/react
 
-7. zod 3.25.76
-   Copyright (c) 2020 Colin McDonnell. Lizenz: MIT.
+7. zod 4.6.7
+   Copyright (c) 2025 Colin McDonnell. Lizenz: MIT.
    https://github.com/colinhacks/zod
    (In package.json unter devDependencies, wird aber in Preload/Main
    gebündelt und ist funktional Laufzeitbestandteil, siehe
    THIRD_PARTY_LICENSES.md.)
 
-8. Electron 43.0.0 (Laufzeitplattform der ausgelieferten App)
+8. Electron 43.10.1 (Laufzeitplattform der ausgelieferten App)
    Copyright (c) Electron contributors, Copyright (c) 2013-2020
    GitHub Inc. Lizenz: MIT.
    https://github.com/electron/electron

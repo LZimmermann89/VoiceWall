@@ -129,7 +129,7 @@ export const companyConfigSchema = z
         standort: z.string().max(200).default(''),
         hinweis: z.string().max(2000).default(''),
       })
-      .passthrough(),
+      .loose(),
     /**
      * Diktatsprache der Firma: 'de' (Standard,
      * DE-Finetune-Modell) oder 'en' (multilinguales Originalmodell).
@@ -142,7 +142,7 @@ export const companyConfigSchema = z
     erstelltMit: z.string().max(100),
     erstellt: isoDateTimeSchema,
   })
-  .passthrough();
+  .loose();
 export type CompanyConfig = z.infer<typeof companyConfigSchema>;
 
 // ---------------------------------------------------------------------------
@@ -211,7 +211,7 @@ export const companyDetailsSchema = z.object({
     .max(200)
     .default('')
     .refine((value) => value.length === 0 || EMAIL_LAX_PATTERN.test(value), {
-      message: 'Bitte eine gültige E-Mail-Adresse eingeben (z. B. name@firma.de).',
+      error: 'Bitte eine gültige E-Mail-Adresse eingeben (z. B. name@firma.de).',
     }),
   standort: z.string().max(120).default(''),
   hinweis: z.string().max(2000).default(''),

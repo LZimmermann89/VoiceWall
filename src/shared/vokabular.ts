@@ -42,10 +42,10 @@ export const begriffSchema = z
   .min(1, 'Ein Begriff darf nicht leer sein.')
   .max(80, 'Ein Begriff darf höchstens 80 Zeichen lang sein.')
   .refine((value) => !CONTROL_CHARS.test(value), {
-    message: 'Begriffe dürfen keine Steuerzeichen enthalten.',
+    error: 'Begriffe dürfen keine Steuerzeichen enthalten.',
   })
   .refine((value) => value.trim().length > 0, {
-    message: 'Ein Begriff darf nicht nur aus Leerzeichen bestehen.',
+    error: 'Ein Begriff darf nicht nur aus Leerzeichen bestehen.',
   });
 
 /** Eine deterministische Ersetzungsregel (von -> zu, beide Literale). */
@@ -55,16 +55,16 @@ export const ersetzungSchema = z.object({
     .min(1, 'Das Feld "von" darf nicht leer sein.')
     .max(80, 'Das Feld "von" darf höchstens 80 Zeichen lang sein.')
     .refine((value) => !CONTROL_CHARS.test(value), {
-      message: 'Das Feld "von" darf keine Steuerzeichen enthalten.',
+      error: 'Das Feld "von" darf keine Steuerzeichen enthalten.',
     })
     .refine((value) => value.trim().length > 0, {
-      message: 'Das Feld "von" darf nicht nur aus Leerzeichen bestehen.',
+      error: 'Das Feld "von" darf nicht nur aus Leerzeichen bestehen.',
     }),
   zu: z
     .string()
     .max(80, 'Das Feld "zu" darf höchstens 80 Zeichen lang sein.')
     .refine((value) => !CONTROL_CHARS.test(value), {
-      message: 'Das Feld "zu" darf keine Steuerzeichen enthalten.',
+      error: 'Das Feld "zu" darf keine Steuerzeichen enthalten.',
     }),
 });
 export type Ersetzung = z.infer<typeof ersetzungSchema>;
@@ -80,7 +80,7 @@ export const vokabularSchema = z
       .array(ersetzungSchema)
       .max(MAX_ERSETZUNGEN, `Höchstens ${String(MAX_ERSETZUNGEN)} Ersetzungen sind erlaubt.`),
   })
-  .passthrough();
+  .loose();
 export type Vokabular = z.infer<typeof vokabularSchema>;
 
 /** Liefert ein leeres Vokabular (frisch erzeugt, nicht geteilt). */

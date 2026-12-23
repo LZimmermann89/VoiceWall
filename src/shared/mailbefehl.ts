@@ -43,10 +43,10 @@ export const mailAdresseSchema = z
   .min(3)
   .max(254)
   .refine((wert) => !CONTROL_CHARS.test(wert), {
-    message: 'Eine E-Mail-Adresse darf keine Steuerzeichen enthalten.',
+    error: 'Eine E-Mail-Adresse darf keine Steuerzeichen enthalten.',
   })
   .refine((wert) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(wert), {
-    message: 'Bitte eine gültige E-Mail-Adresse angeben, etwa name@firma.de.',
+    error: 'Bitte eine gültige E-Mail-Adresse angeben, etwa name@firma.de.',
   });
 
 /** Der gesprochene Name eines Kontakts ("Lars", "Frau Weber"). */
@@ -55,10 +55,10 @@ export const kontaktNameSchema = z
   .min(1)
   .max(80)
   .refine((wert) => !CONTROL_CHARS.test(wert), {
-    message: 'Ein Kontaktname darf keine Steuerzeichen enthalten.',
+    error: 'Ein Kontaktname darf keine Steuerzeichen enthalten.',
   })
   .refine((wert) => wert.trim().length > 0, {
-    message: 'Ein Kontaktname darf nicht nur aus Leerzeichen bestehen.',
+    error: 'Ein Kontaktname darf nicht nur aus Leerzeichen bestehen.',
   });
 
 /** Ein Eintrag des Verzeichnisses. */
@@ -76,7 +76,7 @@ export const kontakteSchema = z
       .array(kontaktSchema)
       .max(MAX_KONTAKTE, `Höchstens ${String(MAX_KONTAKTE)} Kontakte sind erlaubt.`),
   })
-  .passthrough();
+  .loose();
 export type Kontakte = z.infer<typeof kontakteSchema>;
 
 /** Liefert ein leeres Verzeichnis (frisch erzeugt, nicht geteilt). */

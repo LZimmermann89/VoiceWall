@@ -116,6 +116,16 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Security
 
+- Electron auf 43.10.1 und zod auf 4.6.7 angehoben. Beide stecken in der
+  ausgelieferten App, die alten Fassungen hatten bekannte
+  Sicherheitslücken. Gespeicherte Einstellungen, Kontakte und Vokabulare
+  bleiben unverändert gültig: Die Prüfregeln wurden mit der alten und der
+  neuen Fassung gegen dieselben Eingaben verglichen.
+- Bauwerkzeuge angehoben: Vite 7.3.8, electron-builder 26.18.1, Vitest
+  4.1.12, ESLint 10.17.0, typescript-eslint 8.77.0. Für `tar` gilt eine
+  feste Vorgabe (`overrides` in `package.json`), weil electron-builder
+  noch die Reihe 7 mit bekannten Lücken anfordert.
+
 - Sieben gemeldete Schwachstellen in Werkzeugen der Bauumgebung behoben
   (`brace-expansion`, `fast-uri`, `js-yaml`, `nanoid`, `postcss`, `tar`,
   `undici`), alle über Aktualisierungen innerhalb der bestehenden

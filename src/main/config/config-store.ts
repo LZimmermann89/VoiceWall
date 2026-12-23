@@ -2,7 +2,7 @@
  * Lese-/Schreibzugriff auf die globale Konfigurationsdatei
  * (userData/config.json). Zod-validiert an der Vertrauensgrenze, Datei-Rechte
  * 0600, rein lokal. Unbekannte Felder bleiben beim Lesen-Aendern-Schreiben
- * erhalten (passthrough), damit das Format kompatibel erweiterbar ist; die
+ * erhalten (loose), damit das Format kompatibel erweiterbar ist; die
  * volle Konfig-Architektur (firmen[]/aktiveFirma/diktatAutoSpeichern/modell)
  * steht in shared/config.ts.
  */

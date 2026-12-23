@@ -21,8 +21,8 @@ nachgewiesen.
 | whisper.cpp (in den Binaries enthalten)                    | gebündelt in 1.0.22 | MIT                                                    | https://github.com/ggml-org/whisper.cpp      |
 | react                                                      | 18.3.1              | MIT                                                    | https://github.com/facebook/react            |
 | react-dom                                                  | 18.3.1              | MIT                                                    | https://github.com/facebook/react            |
-| zod                                                        | 3.25.76             | MIT                                                    | https://github.com/colinhacks/zod            |
-| Electron (Laufzeitplattform, bündelt Chromium und Node.js) | 43.0.0              | MIT (Chromium/Node.js: eigene Lizenzen, siehe Hinweis) | https://github.com/electron/electron         |
+| zod                                                        | 4.6.7               | MIT                                                    | https://github.com/colinhacks/zod            |
+| Electron (Laufzeitplattform, bündelt Chromium und Node.js) | 43.10.1             | MIT (Chromium/Node.js: eigene Lizenzen, siehe Hinweis) | https://github.com/electron/electron         |
 
 Hinweis zu zod: In `package.json` steht zod unter `devDependencies`,
 weil electron-vite Pakete aus `dependencies` beim Main- und
@@ -90,16 +90,16 @@ Quelle gegen dieselben SHA-256-Konstanten.
 | @types/react                                     | 18.3.31 | MIT        | https://github.com/DefinitelyTyped/DefinitelyTyped     |
 | @types/react-dom                                 | 18.3.7  | MIT        | https://github.com/DefinitelyTyped/DefinitelyTyped     |
 | @vitejs/plugin-react                             | 5.2.0   | MIT        | https://github.com/vitejs/vite-plugin-react            |
-| electron-builder                                 | 26.15.3 | MIT        | https://github.com/electron-userland/electron-builder  |
+| electron-builder                                 | 26.18.1 | MIT        | https://github.com/electron-userland/electron-builder  |
 | electron-vite                                    | 5.0.0   | MIT        | https://github.com/alex8088/electron-vite              |
-| eslint                                           | 10.6.0  | MIT        | https://github.com/eslint/eslint                       |
+| eslint                                           | 10.17.0 | MIT        | https://github.com/eslint/eslint                       |
 | eslint-config-prettier                           | 10.1.8  | MIT        | https://github.com/prettier/eslint-config-prettier     |
 | pdf-parse (nur E2E-Umlaut-Beweis, exakt gepinnt) | 1.1.1   | MIT        | https://gitlab.com/autokent/pdf-parse                  |
 | prettier                                         | 3.9.4   | MIT        | https://github.com/prettier/prettier                   |
 | typescript                                       | 5.9.3   | Apache-2.0 | https://github.com/microsoft/TypeScript                |
-| typescript-eslint                                | 8.62.1  | MIT        | https://github.com/typescript-eslint/typescript-eslint |
-| vite                                             | 7.3.6   | MIT        | https://github.com/vitejs/vite                         |
-| vitest                                           | 4.1.9   | MIT        | https://github.com/vitest-dev/vitest                   |
+| typescript-eslint                                | 8.77.0  | MIT        | https://github.com/typescript-eslint/typescript-eslint |
+| vite                                             | 7.3.8   | MIT        | https://github.com/vitejs/vite                         |
+| vitest                                           | 4.1.12  | MIT        | https://github.com/vitest-dev/vitest                   |
 
 Transitive Abhängigkeiten sind vollständig in `package-lock.json`
 dokumentiert (mit Integritäts-Hashes) und werden über die CI-SBOM
@@ -121,7 +121,7 @@ Beispielhafte Copyright-Zeilen der zentralen Laufzeitkomponenten:
 - OpenAI Whisper: Copyright (c) 2022 OpenAI
 - Silero VAD: Copyright (c) Silero Team
 - React: Copyright (c) Meta Platforms, Inc. and affiliates
-- zod: Copyright (c) 2020 Colin McDonnell
+- zod: Copyright (c) 2025 Colin McDonnell
 - Electron: Copyright (c) Electron contributors; Copyright (c)
   2013-2020 GitHub Inc.
 
