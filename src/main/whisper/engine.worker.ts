@@ -9,7 +9,7 @@
  * Aufgaben:
  * - Modell und VAD einmalig laden, im RAM halten.
  * - Kontinuierlichen PCM-Strom akkumulieren und per Silero-VAD das Sprachende
- *   erkennen (Endpointing, siehe segmenter.ts). Abgeschlossene Segmente an
+ *   erkennen (Endpointing, siehe sprachpuffer.ts). Abgeschlossene Segmente an
  *   transcribeData geben.
  * - Stille erzeugt keinen Text (Anti-Halluzination).
  * - Nach jedem verarbeiteten Segment das Roh-PCM aktiv nullen.
@@ -26,16 +26,10 @@ import {
   type WhisperVadContext,
 } from '@fugood/whisper.node';
 import { KATALOGE } from '../../shared/i18n';
-import { TARGET_SAMPLE_RATE } from '../../shared/pcm';
 import type { DictationLanguage, UiLanguage } from '../../shared/schema';
 import { workerCommandSchema, type WorkerCommand, type WorkerEvent } from './protocol';
-import {
-  detectSpeech,
-  isEndpointReached,
-  transcribeSpeech,
-  transcribeWithVadGate,
-  type VadTuning,
-} from './segmenter';
+import { detectSpeech, transcribeSpeech, transcribeWithVadGate, type VadTuning } from './segmenter';
+import { Sprachpuffer } from './sprachpuffer';
 
 // Electron stellt im utilityProcess `process.parentPort` bereit. Minimal und
 // typsicher gekapselt, um kein `any` zu benoetigen.
@@ -53,6 +47,7 @@ interface EngineState {
   whisper: WhisperContext;
   vad: WhisperVadContext;
   tuning: VadTuning;
+  puffer: Sprachpuffer;
 }
 
 let state: EngineState | null = null;
@@ -74,34 +69,8 @@ let dictationLanguage: DictationLanguage = 'de';
  */
 let uiLanguage: UiLanguage = 'de';
 
-/** Akkumulierte PCM-Chunks des laufenden (noch offenen) Sprachbereichs. */
-let pendingChunks: Int16Array[] = [];
-let pendingSamples = 0;
 /** Serialisiert die Verarbeitung, damit Segmente nicht ueberlappen. */
 let processing: Promise<void> = Promise.resolve();
-
-function pendingDurationSec(): number {
-  return pendingSamples / TARGET_SAMPLE_RATE;
-}
-
-function collectPendingArrayBuffer(): ArrayBuffer {
-  const combined = new Int16Array(pendingSamples);
-  let offset = 0;
-  for (const chunk of pendingChunks) {
-    combined.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return combined.buffer;
-}
-
-/** Nullt die Pending-Chunks aktiv und setzt den Akkumulator zurueck. */
-function clearPending(): void {
-  for (const chunk of pendingChunks) {
-    chunk.fill(0);
-  }
-  pendingChunks = [];
-  pendingSamples = 0;
-}
 
 /** Verarbeitet ein vollstaendiges Segment (VAD-Schleuse + Transkription). */
 async function processSegment(
@@ -126,50 +95,29 @@ async function processSegment(
   });
 }
 
-/**
- * Endpointing im kontinuierlichen Modus: prueft per VAD, ob der akkumulierte
- * Bereich ein abgeschlossenes Sprachsegment enthaelt, und transkribiert ihn.
- */
-async function tryEndpoint(active: EngineState): Promise<void> {
-  if (pendingSamples === 0) {
-    return;
-  }
-  const totalSec = pendingDurationSec();
-  const minNeededSec =
-    (active.tuning.minSpeechDurationMs + active.tuning.minSilenceDurationMs) / 1000;
-  const forceByMaxLength = totalSec >= active.tuning.maxSpeechDurationS;
-  if (totalSec < minNeededSec && !forceByMaxLength) {
-    return;
-  }
-
-  const pcm = collectPendingArrayBuffer();
-  const speechSegments = await detectSpeech(active.vad, pcm, active.tuning);
-  if (speechSegments.length === 0) {
-    // Nur Stille/Geraeusch. Bei Ueberlaenge verwerfen, kein Text.
-    if (forceByMaxLength) {
-      clearPending();
-    }
-    return;
-  }
-
-  const { endpoint, enoughSpeech } = isEndpointReached(totalSec, speechSegments, active.tuning);
-  if ((!endpoint && !forceByMaxLength) || !enoughSpeech) {
-    return;
-  }
-
-  // Ueber dieselbe gemeinsame Funktion wie die VAD-Schleuse: EIN
-  // transcribeData-Aufruf im ganzen Code, eine Optionskonstruktion.
-  const { text, durationMs } = await transcribeSpeech(active.whisper, pcm, {
-    language: dictationLanguage,
-    ...(initialPrompt === null ? {} : { prompt: initialPrompt }),
+/** Sprachpuffer des kontinuierlichen Modus, verdrahtet mit VAD und Whisper. */
+function createSprachpuffer(
+  whisper: WhisperContext,
+  vad: WhisperVadContext,
+  tuning: VadTuning,
+): Sprachpuffer {
+  return new Sprachpuffer(enqueue, {
+    tuning,
+    detectSpeech: (pcm) => detectSpeech(vad, pcm, tuning),
+    // Ueber dieselbe gemeinsame Funktion wie die VAD-Schleuse: EIN
+    // transcribeData-Aufruf im ganzen Code, eine Optionskonstruktion.
+    transcribe: (pcm) =>
+      transcribeSpeech(whisper, pcm, {
+        language: dictationLanguage,
+        ...(initialPrompt === null ? {} : { prompt: initialPrompt }),
+      }),
+    onTranscript: (transcript) => {
+      send({ type: 'transcript', ...transcript });
+    },
+    onSilence: () => {
+      send({ type: 'silence' });
+    },
   });
-  const audioMs = totalSec * 1000;
-  clearPending();
-  if (text.length > 0) {
-    send({ type: 'transcript', text, durationMs, audioMs });
-  } else {
-    send({ type: 'silence' });
-  }
 }
 
 function enqueue(task: () => Promise<void>): void {
@@ -197,16 +145,13 @@ async function handleInit(command: Extract<WorkerCommand, { type: 'init' }>): Pr
       useGpu: false,
       nThreads: 4,
     });
-    state = {
-      whisper,
-      vad,
-      tuning: {
-        threshold: command.vadThreshold,
-        minSpeechDurationMs: command.minSpeechDurationMs,
-        minSilenceDurationMs: command.minSilenceDurationMs,
-        maxSpeechDurationS: command.maxSpeechDurationS,
-      },
+    const tuning: VadTuning = {
+      threshold: command.vadThreshold,
+      minSpeechDurationMs: command.minSpeechDurationMs,
+      minSilenceDurationMs: command.minSilenceDurationMs,
+      maxSpeechDurationS: command.maxSpeechDurationS,
     };
+    state = { whisper, vad, tuning, puffer: createSprachpuffer(whisper, vad, tuning) };
     send({ type: 'ready' });
   } catch (error) {
     send({ type: 'init-error', message: error instanceof Error ? error.message : String(error) });
@@ -221,17 +166,9 @@ function handleCommand(command: WorkerCommand): void {
       }
       enqueue(() => handleInit(command));
       return;
-    case 'audio-chunk': {
-      if (state === null) {
-        return;
-      }
-      const chunk = new Int16Array(command.pcm);
-      pendingChunks.push(chunk);
-      pendingSamples += chunk.length;
-      const active = state;
-      enqueue(() => tryEndpoint(active));
+    case 'audio-chunk':
+      state?.puffer.push(command.pcm);
       return;
-    }
     case 'flush': {
       const active = state;
       const requestId = command.requestId;
@@ -243,25 +180,20 @@ function handleCommand(command: WorkerCommand): void {
         }
         return;
       }
-      enqueue(async () => {
-        if (pendingSamples > 0) {
-          const pcm = collectPendingArrayBuffer();
-          clearPending();
-          await processSegment(active, pcm);
-        }
-        // Nach der Segmentverarbeitung melden: alle Transkript-/Silence-
-        // Events des Flushs sind zu diesem Zeitpunkt bereits gesendet.
-        if (requestId !== undefined) {
-          send({ type: 'flush-done', requestId });
-        }
-      });
+      active.puffer.flush(
+        (pcm) => processSegment(active, pcm),
+        () => {
+          // Nach der Segmentverarbeitung melden: alle Transkript-/Silence-
+          // Events des Flushs sind zu diesem Zeitpunkt bereits gesendet.
+          if (requestId !== undefined) {
+            send({ type: 'flush-done', requestId });
+          }
+        },
+      );
       return;
     }
     case 'reset':
-      enqueue(() => {
-        clearPending();
-        return Promise.resolve();
-      });
+      state?.puffer.reset();
       return;
     case 'set-context':
       // In der Verarbeitungskette setzen, damit ein laufendes Segment noch
@@ -294,9 +226,9 @@ function handleCommand(command: WorkerCommand): void {
         if (state !== null) {
           await state.whisper.release();
           await state.vad.release();
+          state.puffer.leeren();
           state = null;
         }
-        clearPending();
         setTimeout(() => process.exit(0), 50);
       });
       return;

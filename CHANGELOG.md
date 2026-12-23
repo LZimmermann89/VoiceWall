@@ -150,6 +150,16 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Fixed
 
+- Beim Diktieren konnten Wörter verloren gehen, wenn nach einer
+  Sprechpause sofort weitergesprochen wurde oder ein Abschnitt die
+  Höchstlänge von 25 Sekunden erreichte. Ton, der während der laufenden
+  Verschriftung eintraf, wurde danach zusammen mit dem fertigen Abschnitt
+  verworfen, ohne Meldung. Neuer Ton wartet jetzt, bis der Abschnitt
+  abgeschlossen ist, und gehört dann zum nächsten. Dieselbe Reihenfolge
+  gilt beim Beenden und beim Abbrechen einer Aufnahme. Der Ablauf liegt in
+  einem eigenen Baustein und ist ohne Modell sowie mit dem echten Modell
+  getestet.
+
 - Der Befehl für die Zielanwendung wurde nur in einer von zwei
   Sprachstellungen erkannt. Deutsch stellt das Verb im Infinitivsatz
   hinten („… an Word senden"), im Befehlssatz aber vorne („Schicke das an
