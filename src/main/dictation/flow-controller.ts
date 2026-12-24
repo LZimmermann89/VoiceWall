@@ -53,7 +53,7 @@ import { readGlobalConfig } from '../config/config-store';
 import type { GlobalConfigWriter } from '../config/config-writer';
 import { setUiLanguage, texte } from '../i18n';
 import { IpcChannel } from '../ipc/channels';
-import type { Logger } from '../log/logger';
+import { describeErrorWithoutMessage, type Logger } from '../log/logger';
 import { transcriptModelNameFor } from '../model/model-catalog';
 import type { CompanyManager } from '../storage/companies';
 import { createOverlayWindow, showOverlayInactive } from '../overlay/overlay-window';
@@ -279,10 +279,20 @@ export class DictationFlowController {
   private async startRecording(): Promise<void> {
     this.sessionSegments = [];
     this.sessionAudioMs = 0;
-    const started = await this.deps.orchestrator.startDictation();
+    let started: ActionResult;
+    try {
+      started = await this.deps.orchestrator.startDictation();
+    } catch (error) {
+      // Sonst bliebe der Zustand auf "recording", ohne Aufnahme und Meldung.
+      this.deps.logger.error(`Aufnahmestart fehlgeschlagen: ${describeErrorWithoutMessage(error)}`);
+      started = { ok: false, message: texte().generisch.internerFehler };
+    }
     if (!started.ok) {
       // Aufnahme kam nicht zustande: zurueck nach idle, Meldung anzeigen.
       this.state = 'idle';
+      // Der Notizmodus galt nur fuer diese Sitzung, sonst endete das naechste
+      // normale Diktat als Notiz.
+      this.notizSession = false;
       this.showOverlay({ kind: 'error', message: started.message }, OVERLAY_ERROR_VISIBLE_MS);
       this.deps.orchestrator.notifyStatusChanged();
       return;
@@ -294,7 +304,15 @@ export class DictationFlowController {
   private async stopAndFlush(): Promise<void> {
     this.tray?.setRecording(false);
     this.showOverlay({ kind: 'transcribing', message: null }, null);
-    await this.deps.orchestrator.stopDictationAndFlush();
+    try {
+      await this.deps.orchestrator.stopDictationAndFlush();
+    } catch (error) {
+      // Wie beim Flush-Timeout: mit dem bis dahin eingegangenen Text weiter.
+      this.deps.logger.error(
+        `Abschluss der Aufnahme fehlgeschlagen: ${describeErrorWithoutMessage(error)}`,
+      );
+    }
+    // In jedem Fall weiter, sonst bliebe der Hotkey bis zum Neustart wirkungslos.
     this.dispatch('flush-complete');
   }
 
@@ -308,30 +326,69 @@ export class DictationFlowController {
     await this.deps.orchestrator.abortDictation();
   }
 
+  /**
+   * Beendet die Sitzung mit der Textuebergabe. Der Ablauf geht IMMER mit
+   * delivery-complete zu Ende, auch wenn ein Schritt eine Ausnahme wirft
+   * (z. B. eine abgelehnte Zwischenablage): sonst bliebe der Zustand auf
+   * "delivering" stehen und der Hotkey bis zum Neustart wirkungslos.
+   */
   private async deliverSession(): Promise<void> {
     const roh = joinTranscriptSegments(this.sessionSegments);
     const audioMs = this.sessionAudioMs;
+    const alsNotiz = this.notizSession;
     this.sessionSegments = [];
     this.sessionAudioMs = 0;
+    this.notizSession = false;
+    try {
+      await this.uebergebeText(roh, audioMs, alsNotiz);
+    } catch (error) {
+      this.deps.logger.error(`Textübergabe fehlgeschlagen: ${describeErrorWithoutMessage(error)}`);
+      this.deps.orchestrator.reportFlowError(texte().flow.uebergabeFehlgeschlagen);
+      this.showOverlay(
+        { kind: 'error', message: texte().flow.overlayUebergabeFehlgeschlagen },
+        OVERLAY_ERROR_VISIBLE_MS,
+      );
+    } finally {
+      this.dispatch('delivery-complete');
+    }
+  }
+
+  /** Aufbereitung und Uebergabe des Sitzungstextes (Diktat oder Notiz). */
+  private async uebergebeText(roh: string, audioMs: number, alsNotiz: boolean): Promise<void> {
+    if (roh.length === 0) {
+      this.showOverlay({ kind: 'no-speech', message: null }, OVERLAY_DONE_VISIBLE_MS);
+      return;
+    }
+    const vorher = {
+      text: this.lastTranscript,
+      audioMs: this.lastAudioMs,
+      ersetzungen: this.lastErsetzungen,
+    };
+    // Ab hier kann jeder Schritt scheitern: der Text steht deshalb schon jetzt
+    // ueber den Kopieren-Knopf bereit, zunaechst in der Rohfassung.
+    this.merkeDiktat(roh, audioMs, []);
     // Stufe 1: Ersetzungsliste (Firma) und Aufbereitung (globale Schalter)
     // auf dem finalen Text, VOR Clipboard/Paste und VOR Speicherung.
-    const processed =
-      roh.length === 0 ? { text: '', ersetzungen: [] } : await this.processTranscriptText(roh);
-    const alsNotiz = this.notizSession;
-    this.notizSession = false;
+    const processed = await this.processTranscriptText(roh);
     if (processed.text.length === 0) {
+      // Nur Fuellwoerter: das vorige Diktat bleibt das letzte.
+      this.merkeDiktat(vorher.text, vorher.audioMs, vorher.ersetzungen);
       this.showOverlay({ kind: 'no-speech', message: null }, OVERLAY_DONE_VISIBLE_MS);
-      this.dispatch('delivery-complete');
       return;
     }
+    this.merkeDiktat(processed.text, audioMs, processed.ersetzungen);
     if (alsNotiz) {
       await this.deliverAsNote(processed.text, audioMs, processed.ersetzungen);
-      this.dispatch('delivery-complete');
       return;
     }
-
     await this.zustellenMitZiel(processed.text, audioMs, processed.ersetzungen);
-    this.dispatch('delivery-complete');
+  }
+
+  /** Haelt das letzte Diktat im RAM (Kopieren-Knopf, manuelles Speichern). */
+  private merkeDiktat(text: string | null, audioMs: number, ersetzungen: readonly string[]): void {
+    this.lastTranscript = text;
+    this.lastAudioMs = audioMs;
+    this.lastErsetzungen = ersetzungen;
   }
 
   /**
@@ -477,9 +534,7 @@ export class DictationFlowController {
     audioMs = 0,
     ersetzungen: readonly string[] = [],
   ): Promise<DeliveryResult> {
-    this.lastTranscript = text;
-    this.lastAudioMs = audioMs;
-    this.lastErsetzungen = ersetzungen;
+    this.merkeDiktat(text, audioMs, ersetzungen);
     await this.autoSaveDictate(text, audioMs, ersetzungen);
 
     const paste = this.resolvePaste();
@@ -493,9 +548,16 @@ export class DictationFlowController {
     );
 
     // Wiederherstellung laeuft im Hintergrund weiter; Ausgang nur loggen.
-    void sequence.restore.then((outcome) => {
-      this.deps.logger.debug(`Zwischenablage-Wiederherstellung: ${outcome}`);
-    });
+    void sequence.restore.then(
+      (outcome) => {
+        this.deps.logger.debug(`Zwischenablage-Wiederherstellung: ${outcome}`);
+      },
+      (error: unknown) => {
+        this.deps.logger.warn(
+          `Zwischenablage-Wiederherstellung fehlgeschlagen: ${describeErrorWithoutMessage(error)}`,
+        );
+      },
+    );
 
     let message: string | null = paste.blockedMessage;
     let pasted = false;
@@ -569,9 +631,7 @@ export class DictationFlowController {
     audioMs: number,
     ersetzungen: readonly string[],
   ): Promise<void> {
-    this.lastTranscript = text;
-    this.lastAudioMs = audioMs;
-    this.lastErsetzungen = ersetzungen;
+    this.merkeDiktat(text, audioMs, ersetzungen);
 
     const gespeichert = await this.saveNote(text, audioMs, ersetzungen);
     if (gespeichert.ok) {
@@ -581,7 +641,7 @@ export class DictationFlowController {
       );
       return;
     }
-    clipboard.writeText(text);
+    await clipboard.writeText(text);
     this.showOverlay(
       { kind: 'error', message: texte().flow.notizNichtGespeichert(gespeichert.message) },
       OVERLAY_ERROR_VISIBLE_MS,
@@ -643,9 +703,7 @@ export class DictationFlowController {
 
     // Erfolgreich vorbereitet: der Text wird trotzdem gespeichert (er ist ein
     // Diktat wie jedes andere), aber nicht eingefuegt.
-    this.lastTranscript = nachricht;
-    this.lastAudioMs = audioMs;
-    this.lastErsetzungen = ersetzungen;
+    this.merkeDiktat(nachricht, audioMs, ersetzungen);
     await this.autoSaveDictate(nachricht, audioMs, ersetzungen);
     this.deps.orchestrator.notifyStatusChanged();
     this.showOverlay(
@@ -680,11 +738,9 @@ export class DictationFlowController {
     audioMs: number,
     ersetzungen: readonly string[],
   ): Promise<void> {
-    this.lastTranscript = text;
-    this.lastAudioMs = audioMs;
-    this.lastErsetzungen = ersetzungen;
+    this.merkeDiktat(text, audioMs, ersetzungen);
     await this.autoSaveDictate(text, audioMs, ersetzungen);
-    clipboard.writeText(text);
+    await clipboard.writeText(text);
     this.deps.orchestrator.notifyStatusChanged();
   }
 
@@ -1001,12 +1057,19 @@ export class DictationFlowController {
   // Resilienz: Kopieren-Knopf
   // ---------------------------------------------------------------------
 
-  private copyLastTranscript(): ActionResult {
+  private async copyLastTranscript(): Promise<ActionResult> {
     if (this.lastTranscript === null) {
       return { ok: false, message: texte().flow.keinDiktatVorhanden };
     }
-    clipboard.writeText(this.lastTranscript);
-    return { ok: true };
+    try {
+      await clipboard.writeText(this.lastTranscript);
+      return { ok: true };
+    } catch (error) {
+      this.deps.logger.error(
+        `Kopieren in die Zwischenablage fehlgeschlagen: ${describeErrorWithoutMessage(error)}`,
+      );
+      return { ok: false, message: texte().flow.kopierenFehlgeschlagen };
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -1138,7 +1201,9 @@ export class DictationFlowController {
       },
     );
 
-    ipcMain.handle(IpcChannel.CopyLastTranscript, (): ActionResult => this.copyLastTranscript());
+    ipcMain.handle(IpcChannel.CopyLastTranscript, (): Promise<ActionResult> =>
+      this.copyLastTranscript(),
+    );
 
     // Wizard: Hotkey-Livetest ohne Persistenz.
     ipcMain.handle(IpcChannel.WizardTestHotkey, (_event, raw: unknown): ActionResult => {
@@ -1188,12 +1253,15 @@ export class DictationFlowController {
       return { ok: false, message: texte().freigaben.accessibilityDialogAngezeigt };
     });
 
-    // Kopieren-Knopf des Overlays (fire-and-forget).
+    // Kopieren-Knopf des Overlays (fire-and-forget); copyLastTranscript faengt
+    // seine Fehler selbst ab, die Meldung erscheint im Overlay.
     ipcMain.on(IpcChannel.OverlayCopyLast, () => {
-      const result = this.copyLastTranscript();
-      if (!result.ok) {
-        this.deps.logger.warn(result.message);
-      }
+      void this.copyLastTranscript().then((result) => {
+        if (!result.ok) {
+          this.deps.logger.warn(result.message);
+          this.showOverlay({ kind: 'error', message: result.message }, OVERLAY_ERROR_VISIBLE_MS);
+        }
+      });
     });
   }
 

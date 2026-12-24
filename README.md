@@ -14,7 +14,7 @@ Netzwerk-Port; die interne Kommunikation läuft ausschließlich über
 Electron-IPC. Das Kernversprechen lautet nicht "vertrauen Sie uns",
 sondern "prüfen Sie es nach": Beleg statt Behauptung.
 
-**Projektstatus:** Version 1.0.0-rc.2 (Release-Kandidat). Alle
+**Projektstatus:** Version 1.0.0-rc.3 (Release-Kandidat). Alle
 Funktionen sind umgesetzt und automatisiert getestet; der Kernpfad ist
 auf macOS abgenommen. Vor der 1.0.0 steht noch die Praxisabnahme auf
 echter Windows-Hardware aus, Testberichte sind willkommen (siehe
@@ -95,10 +95,10 @@ echter Windows-Hardware aus, Testberichte sind willkommen (siehe
   entscheidet vor der Verschriftung, sodass die bekannten
   Whisper-Halluzinationen bei Ruhe nicht entstehen können. Auf macOS
   rechnet die GPU mit (Metal), unter Windows die CPU. Audio lebt
-  ausschließlich im Arbeitsspeicher (Ringpuffer mit fester Obergrenze
-  von zehn Minuten, aktiv genullt) und wird nie auf die Festplatte
-  geschrieben. Optional lässt sich pro Firma Englisch als Diktatsprache
-  wählen (originales multilinguales large-v3-turbo, einmaliger
+  ausschließlich im Arbeitsspeicher (verarbeitet in Abschnitten von
+  höchstens rund 25 Sekunden, der Puffer wird nach jedem Abschnitt aktiv
+  genullt) und wird nie auf die Festplatte geschrieben. Optional lässt
+  sich pro Firma Englisch als Diktatsprache wählen (originales multilinguales large-v3-turbo, einmaliger
   zusätzlicher Download von ca. 574 MB; VoiceWall bleibt primär für
   Deutsch optimiert).
 - **First-Run-Wizard:** informierte Einwilligung mit
@@ -237,13 +237,14 @@ Details zum Meldeweg für Schwachstellen: `SECURITY.md`.
 
 ## Systemvoraussetzungen
 
-- **macOS:** Apple Silicon (arm64) oder Intel (x64); Mikrofon- und
-  Bedienungshilfen-Freigabe (führt der Wizard). Nach jedem Rebuild der
-  ad-hoc-signierten App verlangt macOS die Freigaben erneut; die App
-  führt mit dem Knopf "Freigabe anfordern" durch die Neuerteilung.
-- **Windows:** x64. Grenze: in als Administrator laufende Ziel-Apps
-  kann systembedingt nicht automatisch eingefügt werden (UIPI), der
-  Kopieren-Knopf greift.
+- **macOS:** macOS 13 (Ventura) oder neuer, Apple Silicon (arm64) oder
+  Intel (x64); Mikrofon- und Bedienungshilfen-Freigabe (führt der
+  Wizard). Nach jedem Rebuild der ad-hoc-signierten App verlangt macOS
+  die Freigaben erneut; die App führt mit dem Knopf "Freigabe
+  anfordern" durch die Neuerteilung.
+- **Windows:** Windows 10 oder neuer, x64. Grenze: in als Administrator
+  laufende Ziel-Apps kann systembedingt nicht automatisch eingefügt
+  werden (UIPI), der Kopieren-Knopf greift.
 - **Ressourcen:** rund 3 GB freier Plattenplatz (App, Node-Runtime,
   Modelle); Standardmodell Q5_0 läuft ab 8 GB RAM, fp16 wird ab 16 GB
   RAM und 6 Kernen angeboten.
@@ -254,10 +255,11 @@ Details zum Meldeweg für Schwachstellen: `SECURITY.md`.
 
 ## Installation (review-then-run)
 
-VoiceWall wird als inspizierbares Quellcode-Repo ausgeliefert, nicht
-als anonymes Binary. Der Grundsatz: erst prüfen, dann ausführen. Vor
-jeder Installation kann und soll der gesamte Quellcode eingesehen
-werden. Es gibt zwei Wege.
+VoiceWall wird als inspizierbares Quellcode-Repo ausgeliefert. Der
+Grundsatz: erst prüfen, dann ausführen. Vor jeder Installation kann und
+soll der gesamte Quellcode eingesehen werden. Zusätzlich gibt es für
+Macs mit Apple Silicon ein fertiges Paket, das der Release-Workflow aus
+demselben Quellcode baut. Es gibt drei Wege.
 
 ### Selbst-Installation (aus dem Klon)
 
@@ -284,10 +286,37 @@ Node.js: auf <https://nodejs.org/en/download> ausdrücklich Version 26
 
 Ehrlicher Hinweis zum Weg "Code, Download ZIP" statt `git clone`:
 macOS versieht den Download mit dem Quarantäne-Attribut, Gatekeeper
-blockiert dann den Doppelklick auf die `.command`-Datei. Ausweg:
-Rechtsklick auf die Datei, "Öffnen", oder im Terminal
-`bash install/voicewall-setup.sh` starten. Der Klon per git ist der
-empfohlene Weg.
+blockiert dann den Doppelklick auf die `.command`-Datei. Ausweg: im
+Terminal `bash install/voicewall-setup.sh` starten oder die Datei
+freigeben, wie unter "Fertiges Mac-Paket" beschrieben. Der Klon per git
+ist der empfohlene Weg.
+
+### Fertiges Mac-Paket (Apple Silicon)
+
+Unter <https://github.com/LZimmermann89/VoiceWall/releases> liegt je
+Version das Archiv `voicewall-macos-arm64.tar.gz`. Gebaut wird es vom
+Workflow `.github/workflows/release.yml`, nachlesbar im Reiter
+"Actions". Node ist dafür nicht nötig, macOS 13 oder neuer schon. Für
+Macs mit Intel-Prozessor und für Windows bleibt die Selbst-Installation.
+Die folgenden Schritte gelten ab Version 1.0.0-rc.3. Das ältere Paket
+1.0.0-rc.2 trägt keine gültige Signatur, macOS kann es nach dem Download
+als beschädigt ablehnen.
+
+1. Archiv und `manifest-macos-arm64.json` laden und die Prüfsumme
+   vergleichen: `shasum -a 256 voicewall-macos-arm64.tar.gz` muss den
+   Wert `sha256` aus dem Manifest ergeben.
+2. Archiv entpacken und `VoiceWall.app` in den Ordner "Programme"
+   ziehen.
+3. App öffnen und den ersten Start freigeben (nächster Absatz).
+
+Ehrlicher Hinweis zur Signatur: Das Paket ist ad hoc signiert, ohne
+Zertifikat und Notarisierung von Apple. Die Signatur macht Schäden an
+der App erkennbar, einen Herausgeber nennt sie nicht. Gatekeeper
+blockiert deshalb den ersten Start nach einem Download im Browser. Ab
+macOS 15: App einmal öffnen, dann in den Systemeinstellungen unter
+"Datenschutz & Sicherheit" auf "Dennoch öffnen" klicken (die Taste
+bleibt etwa eine Stunde sichtbar). Unter macOS 13 und 14: Rechtsklick
+auf die App, "Öffnen".
 
 ### Vor-Ort-Installation mit Vendor-Stand (Dienstleistungsweg)
 
@@ -361,4 +390,6 @@ Vor-Ort-Dienstleistung für einmalig 49 Euro (siehe `rechtstexte/`). Drittlizenz
 und `NOTICE` (unter anderem whisper.cpp, @fugood/whisper.node, das
 GGML-Modell primeline/whisper-large-v3-turbo-german in der
 cstr-Konvertierung, Silero VAD v5.1.2, React, zod, Electron/Chromium).
+Die gebaute App bringt diese Hinweise samt den Lizenztexten von Electron
+und Chromium im Ordner `lizenzen` mit.
 Sicherheitsmeldungen: `SECURITY.md`. Versionshistorie: `CHANGELOG.md`.

@@ -765,6 +765,10 @@ export const en: Uebersetzung = {
       overlayNotizGespeichert: 'Saved as a note.',
       notizNichtGespeichert: (grund: string): string =>
         `The note could not be saved (${grund}). The text is in the clipboard and is not lost.`,
+      uebergabeFehlgeschlagen:
+        'An error occurred while handing over the text. The text is not lost: it is shown in the VoiceWall window under "Dictation" and can be copied there. Details are in the local log under userData.',
+      overlayUebergabeFehlgeschlagen: 'Handover failed. The text is still here, please copy it.',
+      kopierenFehlgeschlagen: 'Copying failed. The text is shown in the VoiceWall window.',
       notizHotkeyWieDiktat:
         'This shortcut is already the dictation hotkey. Please choose a different one for the quick note.',
       hotkeyBelegt: (accelerator: string): string =>

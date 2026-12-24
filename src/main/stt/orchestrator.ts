@@ -421,9 +421,20 @@ export class DictationOrchestrator {
     };
   }
 
+  /**
+   * Meldet den Status an das Hauptfenster. Ein Fehler dabei (z. B. ein nicht
+   * schreibbarer Modell-Marker) wird nur geloggt: eine Anzeige darf Start,
+   * Stopp oder Abbruch einer Aufnahme nie aufhalten.
+   */
   private async broadcastStatus(): Promise<void> {
-    const status = await this.getStatus();
-    this.sendToMain(IpcChannel.StatusChanged, status);
+    try {
+      const status = await this.getStatus();
+      this.sendToMain(IpcChannel.StatusChanged, status);
+    } catch (error) {
+      this.deps.logger.error(
+        `Statusmeldung fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   private sendToMain(channel: string, payload: unknown): void {

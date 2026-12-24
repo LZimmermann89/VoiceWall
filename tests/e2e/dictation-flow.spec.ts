@@ -67,7 +67,7 @@ function readClipboard(app: ElectronApplication): Promise<string> {
 
 function writeClipboard(app: ElectronApplication, text: string): Promise<void> {
   return app.evaluate(({ clipboard }, t) => {
-    clipboard.writeText(t);
+    return clipboard.writeText(t);
   }, text);
 }
 

@@ -6,7 +6,47 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Ausblick
+
+- Für 1.0.0 vorgesehen: bestandene manuelle Abnahme nach
+  der internen Abnahme-Checkliste (Auto-Paste auf macOS und Windows,
+  TCC-Rebuild-Test, Windows-Setup-Trockenlauf, Schwachhardware-Latenz,
+  echter Download-Pfad, SmartScreen/AV-Verhalten, On-Site-Trockenlauf).
+
+## [1.0.0-rc.3] - 2026-12-24
+
+Dritter Release-Kandidat. Das Wichtigste in Kürze:
+
+- **Weitersprechen nach einer Pause kostet keine Wörter mehr.** In
+  1.0.0-rc.2 konnte Ton verschwinden, der während der laufenden
+  Verschriftung eintraf. Wer 1.0.0-rc.2 nutzt, sollte umsteigen.
+- **Drei neue Wege zum Text:** die Zielanwendung ansagen („Schicke das
+  an Word"), eine Mail diktieren und die Schnellnotiz, die nur
+  gespeichert wird. Ab Werk sind sie aus beziehungsweise ohne Kürzel.
+- **Aktuelle Bausteine:** Electron 45.8.2 und zod 4.6.7 bringen die
+  Sicherheitskorrekturen der letzten Monate mit.
+- **Mindestens macOS 13 (Ventura):** Auf macOS 12 startet diese Fassung
+  nicht mehr.
+- **Kein hängendes Diktat mehr:** Scheitert die Übergabe des Textes,
+  meldet VoiceWall das, hält den Text zum Kopieren bereit und nimmt das
+  nächste Diktat sofort an.
+- **Gültige Signatur und Lizenzhinweise im Mac-Paket:** Das fertige
+  Paket ist jetzt vollständig ad hoc signiert und bringt die
+  Lizenztexte mit.
+
+Nach dem Wechsel auf die neue Fassung fragt macOS die Freigaben für
+Mikrofon und Bedienungshilfen erneut ab. Diktate, Firmen, Wörterbücher
+und Einstellungen bleiben erhalten.
+
 ### Added
+
+- **Lizenzhinweise im Paket:** Die gebaute App enthält im Ordner
+  `lizenzen` die Dateien `LICENSE`, `NOTICE` und
+  `THIRD_PARTY_LICENSES.md`, dazu unter `lizenzen/electron` die
+  Lizenztexte von Electron und Chromium. Unter macOS führt im Finder ein
+  Rechtsklick auf die App und „Paketinhalt zeigen" dorthin
+  (`Contents/Resources/lizenzen`). Die Paketprüfung der CI bricht ab,
+  wenn eine der fünf Dateien fehlt.
 
 - **Zielanwendung ansagen:** endet das Diktat auf eine feste Wendung wie
   „an Word senden", „in Excel einfügen" oder „nach Outlook übertragen",
@@ -116,11 +156,12 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Security
 
-- Electron auf 43.10.1 und zod auf 4.6.7 angehoben. Beide stecken in der
-  ausgelieferten App, die alten Fassungen hatten bekannte
-  Sicherheitslücken. Gespeicherte Einstellungen, Kontakte und Vokabulare
-  bleiben unverändert gültig: Die Prüfregeln wurden mit der alten und der
-  neuen Fassung gegen dieselben Eingaben verglichen.
+- Electron auf 45.8.2 (mit Chromium 156 und Node.js 24.24.0) und zod auf
+  4.6.7 angehoben. Beide stecken in der ausgelieferten App, die alten
+  Fassungen hatten bekannte Sicherheitslücken. Gespeicherte
+  Einstellungen, Kontakte und Vokabulare bleiben unverändert gültig: Die
+  Prüfregeln wurden mit der alten und der neuen Fassung gegen dieselben
+  Eingaben verglichen.
 - Bauwerkzeuge angehoben: Vite 7.3.8, electron-builder 26.18.1, Vitest
   4.1.12, ESLint 10.17.0, typescript-eslint 8.77.0. Für `tar` gilt eine
   feste Vorgabe (`overrides` in `package.json`), weil electron-builder
@@ -147,6 +188,23 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Changed
 
+- **Mindestfassungen der Betriebssysteme:** macOS 13 (Ventura) oder
+  neuer, vorgegeben durch die neue Electron-Fassung; bisher genügte
+  macOS 12. Unter Windows bleibt es bei Windows 10 oder neuer. README und
+  Testleitfaden nennen beides jetzt ausdrücklich.
+- Zugriffe auf die Zwischenablage laufen über die asynchrone
+  Schnittstelle, die Electron seit Version 44 vorschreibt. Eingefügt wird
+  erst, wenn der Text vollständig in der Zwischenablage liegt. Der alte
+  Inhalt kommt wie bisher nach rund einer Sekunde zurück, und eine eigene
+  Kopie aus der Zwischenzeit bleibt unangetastet.
+- Das Zusammenziehen von Wortdopplungen („das das" zu „das") hat einen
+  eigenen Schalter und ist ab Werk aus. Bisher hing es am
+  Füllwort-Filter und konnte richtige Sätze verändern, etwa „die Frau,
+  die die Blumen kaufte".
+- README: Die Angabe zur Tonverarbeitung im Arbeitsspeicher entspricht
+  wieder dem Programm (Abschnitte von höchstens rund 25 Sekunden, der
+  Puffer wird nach jedem Abschnitt aktiv genullt).
+
 - Abschnitt 01 der Diktat-Ansicht wieder gegliedert: Die Schnellnotiz
   hatte einen zweiten Eingabeblock direkt unter den ersten gehängt, mit
   derselben Beschriftung wie dieser und einem langen Erklärungsabsatz
@@ -160,6 +218,27 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Fixed
 
+- Ein Fehler bei der Textübergabe legte das Diktat lahm: Lehnte zum
+  Beispiel das System den Zugriff auf die Zwischenablage ab, reagierte
+  das Tastenkürzel bis zum Neustart nicht mehr. VoiceWall beendet den
+  Ablauf jetzt in jedem Fall, meldet den Fehler im Overlay und im
+  Hauptfenster und hält den Text dort zum Kopieren bereit. Auch nach
+  einem Fehler beim Starten oder Beenden der Aufnahme nimmt das
+  Tastenkürzel das nächste Diktat an. Scheitert der Kopieren-Knopf des
+  Overlays, erscheint dafür eine eigene Meldung. Das Log nennt Fehlerart
+  und Programmstelle, nie den diktierten Text.
+
+- Kam eine Schnellnotiz nicht zustande, etwa weil das Sprachmodell
+  fehlte, wurde das nächste normale Diktat als Notiz gespeichert und
+  nicht eingefügt.
+
+- Das fertige Mac-Paket trug bisher nur die Signatur der
+  Electron-Vorlage, die Prüfung mit `codesign --verify` schlug fehl. Der
+  Release-Workflow signiert die App jetzt ad hoc, entpackt das fertige
+  Archiv noch einmal und bricht ab, wenn die Signatur dort ungültig ist.
+  Die README beschreibt das Paket und die Freigabe beim ersten Start,
+  auch für macOS 15 und neuer.
+
 - Beim Diktieren konnten Wörter verloren gehen, wenn nach einer
   Sprechpause sofort weitergesprochen wurde oder ein Abschnitt die
   Höchstlänge von 25 Sekunden erreichte. Ton, der während der laufenden
@@ -169,6 +248,15 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
   gilt beim Beenden und beim Abbrechen einer Aufnahme. Der Ablauf liegt in
   einem eigenen Baustein und ist ohne Modell sowie mit dem echten Modell
   getestet.
+
+- Sauberere Tonaufbereitung: Bevor die Aufnahme auf die 16 Kilohertz der
+  Spracherkennung umgerechnet wird, entfernt ein Tiefpass die hohen
+  Anteile. Ohne ihn falteten sie sich bei üblichen 48-Kilohertz-Mikrofonen
+  als Störung in den Sprachbereich.
+
+- Sprachkommandos erkennen, wann das Wort nur ein Wort ist: Nach einem
+  Artikel („der Punkt", „ein Komma") bleibt es im Text stehen und löst
+  kein Satzzeichen aus.
 
 - Der Befehl für die Zielanwendung wurde nur in einer von zwei
   Sprachstellungen erkannt. Deutsch stellt das Verb im Infinitivsatz
@@ -222,9 +310,8 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
   der frei änderbare Hotkey, der eigene Prozess für die Erkennung mit
   Neustart nach Absturz, die deterministische Dekodierung, die
   VAD-Schleuse gegen Halluzinationen bei Stille, Metal auf macOS, die
-  Zehn-Minuten-Grenze des RAM-Ringpuffers, die Selbstheilung des
-  Suchindex aus den Dateien sowie die vollständige Liste der
-  Export-Varianten (Markdown mit und ohne Kopfdaten) inklusive der
+  Selbstheilung des Suchindex aus den Dateien sowie die vollständige
+  Liste der Export-Varianten (Markdown mit und ohne Kopfdaten) inklusive der
   Zusage, dass ein Export nie eine vorhandene Datei überschreibt.
 
 - Interne Planungs-Kürzel vollständig aus dem Repo entfernt: Kommentare,
@@ -361,13 +448,6 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
   ","; "Neuer Absatz." mitten im Text hinterlässt keinen Rest-Punkt;
   "Hallo Absatz und weiter" erzeugt jetzt einen Absatz. 21 neue
   Unit-Fälle inklusive der vier Repro-Fälle und der EN-Pendants.
-
-### Ausblick
-
-- Für 1.0.0 vorgesehen: bestandene manuelle Abnahme nach
-  der internen Abnahme-Checkliste (Auto-Paste auf macOS und Windows,
-  TCC-Rebuild-Test, Windows-Setup-Trockenlauf, Schwachhardware-Latenz,
-  echter Download-Pfad, SmartScreen/AV-Verhalten, On-Site-Trockenlauf).
 
 ## [1.0.0-rc.2] - 2026-07-04
 

@@ -749,6 +749,12 @@ export const de = {
       overlayNotizGespeichert: 'Als Notiz gespeichert.',
       notizNichtGespeichert: (grund: string): string =>
         `Die Notiz konnte nicht gespeichert werden (${grund}). Der Text liegt in der Zwischenablage und geht nicht verloren.`,
+      /** Meldung im Hauptfenster, wenn die Textübergabe unerwartet scheitert. */
+      uebergabeFehlgeschlagen:
+        'Bei der Textübergabe ist ein Fehler aufgetreten. Der Text ist nicht verloren: Er steht im VoiceWall-Fenster unter "Diktat" und lässt sich dort kopieren. Details stehen im lokalen Log unter userData.',
+      /** Kurzfassung für das Overlay (höchstens drei kurze Zeilen neben dem Kopieren-Knopf). */
+      overlayUebergabeFehlgeschlagen: 'Übergabe gescheitert. Der Text ist noch da, bitte kopieren.',
+      kopierenFehlgeschlagen: 'Kopieren fehlgeschlagen. Der Text steht im VoiceWall-Fenster.',
       notizHotkeyWieDiktat:
         'Diese Tastenkombination ist bereits der Diktat-Hotkey. Bitte für die Schnellnotiz eine andere wählen.',
       hotkeyBelegt: (accelerator: string): string =>

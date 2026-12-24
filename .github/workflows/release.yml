@@ -31,6 +31,20 @@ jobs:
       - name: Paket bauen
         run: npm run package
 
+      # Gleiche Ad-hoc-Signierung wie im Setup-Skript und in ci.yml. Ohne sie
+      # traegt die App nur die Linker-Signatur von Electron (Identifier
+      # "Electron", keine versiegelten Ressourcen) und codesign lehnt sie ab.
+      - name: App ad hoc signieren und pruefen
+        run: |
+          set -euo pipefail
+          APP="$(find dist -maxdepth 2 -name 'VoiceWall.app' -type d | head -1)"
+          test -n "$APP" || { echo 'FEHLER: VoiceWall.app nicht gefunden'; exit 1; }
+          codesign -s - --force --deep "$APP"
+          SIGNATUR="$(codesign -dv "$APP" 2>&1)"
+          grep -q 'Identifier=de.der-ki-auditor.voicewall' <<<"$SIGNATUR" || { echo 'FEHLER: Signatur-Identifier falsch'; exit 1; }
+          codesign --verify --deep --strict "$APP"
+          echo 'OK: Ad-hoc-Signatur verifiziert'
+
       - name: Version ermitteln
         id: version
         run: echo "wert=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
@@ -46,9 +60,26 @@ jobs:
           cp -R "$APP" stage/
           NAME="voicewall-macos-arm64.tar.gz"
           # gnutar/bsdtar auf macOS bewahrt die internen Symlinks der .app.
-          tar -C stage -czf "$NAME" "$(basename "$APP")"
+          # Erweiterte Attribute bleiben draussen: andere Entpacker legen sie
+          # als ._-Dateien in die App, und die Signatur ist dann ungueltig.
+          COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C stage -czf "$NAME" "$(basename "$APP")"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "Archiv: $NAME ($(du -h "$NAME" | cut -f1))"
+
+      # Geprueft wird das fertige Archiv, nicht die App im Bauordner. Die Option
+      # !mac-ext entpackt wie ein fremdes Werkzeug: ._-Dateien, die das tar von
+      # macOS sonst still verschluckt, werden sichtbar.
+      - name: Archiv entpacken und Signatur erneut pruefen
+        run: |
+          set -euo pipefail
+          PRUEFORDNER="$(mktemp -d)"
+          tar --options '!mac-ext' -C "$PRUEFORDNER" -xzf "${{ steps.archiv.outputs.name }}"
+          FREMD="$(find "$PRUEFORDNER" -name '._*')"
+          test -z "$FREMD" || { echo 'FEHLER: ._-Dateien im Archiv:'; echo "$FREMD"; exit 1; }
+          SIGNATUR="$(codesign -dv "$PRUEFORDNER/VoiceWall.app" 2>&1)"
+          grep -q 'Identifier=de.der-ki-auditor.voicewall' <<<"$SIGNATUR" || { echo 'FEHLER: Signatur-Identifier im Archiv falsch'; exit 1; }
+          codesign --verify --deep --strict "$PRUEFORDNER/VoiceWall.app"
+          echo 'OK: Signatur im Archiv verifiziert'
 
       - name: Manifest signieren
         env:

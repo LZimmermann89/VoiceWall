@@ -97,9 +97,9 @@ jobs:
 
   # Packaging-Gate: baut die macOS-App als --dir-Bundle, prueft die
   # Bundle-Struktur (Bundle-ID, Mikrofon-Text, Icon, entpackte native
-  # Binaries), signiert ad-hoc wie das Setup-Skript und verifiziert die
-  # Signatur. Belegt zugleich, dass electron-builder mit electronDist aus
-  # node_modules ohne Netz-Nachladen auskommt.
+  # Binaries, Lizenzdateien), signiert ad-hoc wie das Setup-Skript und
+  # verifiziert die Signatur. Belegt zugleich, dass electron-builder mit
+  # electronDist aus node_modules ohne Netz-Nachladen auskommt.
   package-macos:
     runs-on: macos-latest
     steps:
@@ -134,6 +134,9 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$PLIST" | grep -q 'ausschliesslich lokal' || { echo 'FEHLER: NSMicrophoneUsageDescription fehlt oder falsch'; exit 1; }
           test -f "$APP/Contents/Resources/icon.icns" || { echo 'FEHLER: icon.icns fehlt'; exit 1; }
           find "$APP/Contents/Resources/app.asar.unpacked" -name '*.node' | grep -q . || { echo 'FEHLER: keine entpackte .node im Bundle'; exit 1; }
+          for DATEI in LICENSE NOTICE THIRD_PARTY_LICENSES.md electron/LICENSE electron/LICENSES.chromium.html; do
+            test -s "$APP/Contents/Resources/lizenzen/$DATEI" || { echo "FEHLER: Lizenzdatei fehlt im Bundle: $DATEI"; exit 1; }
+          done
           echo "OK: Bundle-Struktur ($APP)"
 
       - name: Ad-hoc-Signierung und Verifikation (wie Setup-Skript Schritt 5)

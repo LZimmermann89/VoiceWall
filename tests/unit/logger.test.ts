@@ -7,12 +7,19 @@
  * 2. Rotation: groessenbasiert, maximal N Dateien, aelteste wird geloescht.
  * 3. Rechte: Log-Ordner 0700, Logdatei 0600 (POSIX).
  * 4. JSON-Lines: jede Zeile ist valides JSON mit ts/level/event.
+ * 5. Fehlerbeschreibung ohne Meldungstext: Art, Code und Fundstelle bleiben.
  */
 import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createLogger, logDirectoryPath, logFilePath, redactMeta } from '../../src/main/log/logger';
+import {
+  createLogger,
+  describeErrorWithoutMessage,
+  logDirectoryPath,
+  logFilePath,
+  redactMeta,
+} from '../../src/main/log/logger';
 
 let dirs: string[] = [];
 
@@ -174,5 +181,26 @@ describe('Struktur (JSON-Lines) und Streams', () => {
     expect(betriebContent).toContain('Betriebsereignis');
     expect(betriebContent).not.toContain('Setupereignis');
     expect(setupContent).toContain('Setupereignis');
+  });
+});
+
+describe('describeErrorWithoutMessage', () => {
+  it('nennt Art, Code und Fundstelle, nie den Meldungstext', () => {
+    const fehler = Object.assign(
+      new TypeError('Ungueltig: Herr Weber\n    at geheim (Weber.ts:1:2)'),
+      {
+        code: 'ERR_INVALID',
+      },
+    );
+    const beschreibung = describeErrorWithoutMessage(fehler);
+    expect(beschreibung).toMatch(/^TypeError ERR_INVALID \(.*logger\.test\.ts:\d+:\d+\)$/);
+    expect(beschreibung).not.toContain('Weber');
+  });
+
+  it('uebernimmt weder freien Text im Code noch geworfene Nicht-Fehler', () => {
+    const fehler = Object.assign(new Error('x'), { code: 'Herr Weber' });
+    fehler.stack = 'Error: Herr Weber';
+    expect(describeErrorWithoutMessage(fehler)).toBe('Error (Ort unbekannt)');
+    expect(describeErrorWithoutMessage('Herr Weber')).toBe('Fehler vom Typ string');
   });
 });

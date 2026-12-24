@@ -2,10 +2,23 @@
 
 # Test guide for external testers
 
-As of: 2026-07-04, version 1.0.0-rc.2. Audience: technically
+As of: 2026-12-24, version 1.0.0-rc.3. Audience: technically
 experienced testers (developers) who examine VoiceWall independently
 on macOS or Windows. Thank you for testing: please be honest and
 merciless, that is exactly what we need.
+
+## New in 1.0.0-rc.3: please check specifically
+
+- **Continuing after a pause:** dictate several sentences, pause briefly
+  after each one and carry on immediately, and once speak for clearly
+  longer than 25 seconds without a break. No word may be missing.
+- **Clipboard:** copy something first, dictate, wait about two seconds
+  and paste. The previous content has to come back. Then repeat it, but
+  copy something yourself right after the dictation: that copy has to
+  survive.
+- **Quick note, naming a target application and dictating a mail:** off
+  by default or without a shortcut, so switch them on in the dictation
+  view first. They are described in the README.
 
 ## New in 1.0.0-rc.2: bilingual interface
 
@@ -48,6 +61,7 @@ claimed: see the network self-test guide
 
 ## Prerequisites
 
+- macOS 13 (Ventura) or later, or Windows 10 or later (x64).
 - Node.js 26 (`node --version` must show v26.x), npm 11. Caution,
   common wrong turn: Node 26 is the "Current" line; the default
   button on <https://nodejs.org/en/download> delivers the older LTS
@@ -74,8 +88,8 @@ it.
 1. Obtain the repo via `git clone` (please not as a ZIP: macOS sets
    the quarantine attribute on ZIP downloads, and Gatekeeper then
    blocks double-clicking the `.command` file; the way out would be
-   right-click, "Open"), take a brief look inside (`install/`,
-   `scripts/`, `package-lock.json`).
+   starting `bash install/voicewall-setup.sh` in the terminal), take a
+   brief look inside (`install/`, `scripts/`, `package-lock.json`).
 2. macOS: double-click `install/voicewall-setup.command` (or
    `bash install/voicewall-setup.sh`). Windows: double-click
    `install\voicewall-setup.cmd`.

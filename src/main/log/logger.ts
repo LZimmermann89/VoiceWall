@@ -160,6 +160,29 @@ export function redactMeta(meta: LogMeta): Record<string, LogMetaValue> {
   return result;
 }
 
+/**
+ * Beschreibt einen Fehler fuer das Log OHNE seinen Meldungstext. Meldungen
+ * koennen Nutzerinhalte tragen (Schnittstellen nennen bei ungueltigen
+ * Argumenten den uebergebenen Wert), der Diktattext darf aber nie ins Log.
+ * Fehlerart, Fehlercode und die erste Fundstelle im Programm bleiben erhalten.
+ */
+export function describeErrorWithoutMessage(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return `Fehler vom Typ ${typeof error}`;
+  }
+  const code: unknown = 'code' in error ? error.code : undefined;
+  const codeText = typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? ` ${code}` : '';
+  // Der Stack beginnt mit Name und Meldung: erst dahinter nach Rahmen suchen.
+  const stack = error.stack ?? '';
+  const messageStart = stack.indexOf(error.message);
+  const frames = messageStart < 0 ? '' : stack.slice(messageStart + error.message.length);
+  const frame = /^\s+at (?:async )?(?:([^\s()]+) \()?[^()\n]*?([^/\\()\n]+:\d+:\d+)\)?$/m.exec(
+    frames,
+  );
+  const ort = frame === null ? 'Ort unbekannt' : `${frame[1] ?? 'anonym'}, ${frame[2] ?? ''}`;
+  return `${error.name}${codeText} (${ort})`;
+}
+
 /** Pfad des Log-Ordners unter userData. */
 export function logDirectoryPath(userDataPath: string): string {
   return join(userDataPath, 'logs');

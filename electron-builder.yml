@@ -40,6 +40,23 @@ asar: true
 asarUnpack:
   - '**/*.node'
 
+# Lizenzhinweise reisen in der App mit, weil weitergegebene Archive nur die
+# .app enthalten. Ablage: Contents/Resources/lizenzen (macOS) bzw.
+# resources/lizenzen (Windows). Die Dateien im Unterordner electron stammen
+# unveraendert aus der Electron-Distribution und decken Electron, Chromium und
+# Node.js ab.
+extraResources:
+  - from: LICENSE
+    to: lizenzen/LICENSE
+  - from: NOTICE
+    to: lizenzen/NOTICE
+  - from: THIRD_PARTY_LICENSES.md
+    to: lizenzen/THIRD_PARTY_LICENSES.md
+  - from: node_modules/electron/dist/LICENSE
+    to: lizenzen/electron/LICENSE
+  - from: node_modules/electron/dist/LICENSES.chromium.html
+    to: lizenzen/electron/LICENSES.chromium.html
+
 npmRebuild: false
 nodeGypRebuild: false
 electronDist: node_modules/electron/dist

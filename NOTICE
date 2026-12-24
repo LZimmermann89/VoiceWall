@@ -71,14 +71,17 @@ Attributionen (Pflicht-Hinweise):
    gebündelt und ist funktional Laufzeitbestandteil, siehe
    THIRD_PARTY_LICENSES.md.)
 
-8. Electron 43.10.1 (Laufzeitplattform der ausgelieferten App)
+8. Electron 45.8.2 (Laufzeitplattform der ausgelieferten App)
    Copyright (c) Electron contributors, Copyright (c) 2013-2020
    GitHub Inc. Lizenz: MIT.
    https://github.com/electron/electron
    Electron bündelt Chromium und Node.js; deren Lizenz- und
-   Attributions-Hinweise (BSD-artige Lizenzen und weitere) liegen dem
-   Electron-Paket bei (node_modules/electron/dist, Dateien LICENSE und
-   LICENSES.chromium.html) und gelten für die ausgelieferte App mit.
+   Attributions-Hinweise (BSD-artige Lizenzen und weitere) gelten für die
+   ausgelieferte App mit. Sie liegen in der gebauten App im Ordner
+   lizenzen/electron (macOS: VoiceWall.app/Contents/Resources/, Windows:
+   resources/), Dateien LICENSE und LICENSES.chromium.html. Im
+   Quellcode-Stand stehen sie nach der Installation der Abhängigkeiten
+   unter node_modules/electron/dist.
 
 Die Whisper-Modelle und die Silero-VAD-Datei werden nicht im Repo
 ausgeliefert, sondern bei der Einrichtung prüfsummen-verifiziert von

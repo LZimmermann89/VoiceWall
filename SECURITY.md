@@ -31,14 +31,16 @@ deshalb Meldungen zu:
 ## Review-then-run
 
 VoiceWall wird als Quellcode ausgeliefert und vor Ort ausgeführt. Prüfen Sie
-den Code vor der Installation, siehe README.md. Die CI erzwingt bei jedem
+den Code vor der Installation, siehe README.md. Das fertige Mac-Paket baut
+der Release-Workflow aus demselben Quellcode; es ist ad hoc signiert, ohne
+Zertifikat von Apple. Die CI erzwingt bei jedem
 Stand: Typprüfung, Lint mit Modulgrenzen, Tests, Build, E2E,
 `npm audit --audit-level=high`, SBOM-Erzeugung und einen Lockfile-Guard.
 
 ## Unterstützte Versionen
 
 Bis zum finalen Release 1.0.0 wird ausschließlich der jeweils aktuelle
-Stand des `main`-Branches unterstützt (aktuell: 1.0.0-rc.2). Updates
+Stand des `main`-Branches unterstützt (aktuell: 1.0.0-rc.3). Updates
 erfolgen kontrolliert als neues, inspizierbares Repo-Release, das vor
 Ort eingespielt wird (review-then-run); es gibt bewusst keinen
 automatischen Update-Kanal und kein Phone-Home.

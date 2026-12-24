@@ -13,7 +13,7 @@ call, no telemetry. The app opens no network port; internal
 communication runs exclusively over Electron IPC. The core promise is
 not "trust us" but "verify it yourself": evidence over claims.
 
-**Project status:** version 1.0.0-rc.2 (release candidate). All
+**Project status:** version 1.0.0-rc.3 (release candidate). All
 features are implemented and covered by automated tests; the core
 path has been accepted on macOS. Before 1.0.0, practical acceptance
 on real Windows hardware is still outstanding; test reports are
@@ -91,9 +91,9 @@ welcome (see the test guide `docs/TESTLEITFADEN.md`, English version:
   so the well-known Whisper hallucinations during quiet passages
   cannot arise in the first place. On macOS the GPU assists (Metal);
   on Windows the CPU does the work. Audio lives exclusively in memory
-  (a ring buffer with a hard ten-minute ceiling, actively zeroed) and
-  is never written to disk. Optionally, English can be chosen per
-  company as the dictation language (the original multilingual
+  (processed in sections of at most about 25 seconds, the buffer is
+  actively zeroed after every section) and is never written to disk.
+  Optionally, English can be chosen per company as the dictation language (the original multilingual
   large-v3-turbo, a one-time additional download of about 574 MB;
   VoiceWall remains primarily optimised for German).
 - **First-run wizard:** informed consent with an AI transparency
@@ -230,14 +230,14 @@ Details on the reporting channel for vulnerabilities: `SECURITY.md`
 
 ## System requirements
 
-- **macOS:** Apple Silicon (arm64) or Intel (x64); microphone and
-  Accessibility permission (the wizard guides you through them).
-  After every rebuild of the ad-hoc-signed app, macOS requires the
-  permissions again; the app guides through the re-granting with the
-  "Request permission" button.
-- **Windows:** x64. Limitation: automatic insertion into target apps
-  running as administrator is not possible for system reasons (UIPI);
-  the copy button covers this.
+- **macOS:** macOS 13 (Ventura) or later, Apple Silicon (arm64) or
+  Intel (x64); microphone and Accessibility permission (the wizard
+  guides you through them). After every rebuild of the ad-hoc-signed
+  app, macOS requires the permissions again; the app guides through the
+  re-granting with the "Request permission" button.
+- **Windows:** Windows 10 or later, x64. Limitation: automatic insertion
+  into target apps running as administrator is not possible for system
+  reasons (UIPI); the copy button covers this.
 - **Resources:** about 3 GB of free disk space (app, Node runtime,
   models); the default model Q5_0 runs from 8 GB RAM, fp16 is offered
   from 16 GB RAM and 6 cores.
@@ -248,10 +248,11 @@ Details on the reporting channel for vulnerabilities: `SECURITY.md`
 
 ## Installation (review-then-run)
 
-VoiceWall ships as an inspectable source-code repository, not as an
-anonymous binary. The principle: review first, then run. Before every
-installation, the entire source code can and should be inspected.
-There are two routes.
+VoiceWall ships as an inspectable source-code repository. The
+principle: review first, then run. Before every installation, the
+entire source code can and should be inspected. In addition, there is a
+ready-made package for Macs with Apple Silicon, built by the release
+workflow from the same source code. There are three routes.
 
 ### Self-installation (from the clone)
 
@@ -278,9 +279,36 @@ older LTS version, which the setup rejects. On macOS,
 
 Honest note on the "Code, Download ZIP" route instead of `git clone`:
 macOS attaches the quarantine attribute to the download; Gatekeeper
-then blocks double-clicking the `.command` file. Way out: right-click
-the file, "Open", or start `bash install/voicewall-setup.sh` in the
-terminal. The clone via git is the recommended route.
+then blocks double-clicking the `.command` file. Way out: start
+`bash install/voicewall-setup.sh` in the terminal, or allow the file as
+described under "Ready-made Mac package". The clone via git is the
+recommended route.
+
+### Ready-made Mac package (Apple Silicon)
+
+<https://github.com/LZimmermann89/VoiceWall/releases> holds the archive
+`voicewall-macos-arm64.tar.gz` for each version. It is built by the
+workflow `.github/workflows/release.yml`, which can be followed in the
+"Actions" tab. Node is not needed, macOS 13 or later is. For Macs with
+an Intel processor and for Windows, self-installation remains the route.
+The following steps apply from version 1.0.0-rc.3. The older package
+1.0.0-rc.2 carries no valid signature; macOS may reject it as damaged
+after the download.
+
+1. Download the archive and `manifest-macos-arm64.json` and compare the
+   checksum: `shasum -a 256 voicewall-macos-arm64.tar.gz` has to give
+   the value `sha256` from the manifest.
+2. Unpack the archive and drag `VoiceWall.app` into the "Applications"
+   folder.
+3. Open the app and allow the first start (next paragraph).
+
+Honest note on the signature: the package is signed ad hoc, without a
+certificate or notarisation from Apple. The signature makes damage to
+the app detectable; it does not name a publisher. Gatekeeper therefore
+blocks the first start after a download in the browser. From macOS 15:
+open the app once, then click "Open Anyway" in the system settings under
+"Privacy & Security" (the button stays visible for about an hour). On
+macOS 13 and 14: right-click the app, "Open".
 
 ### On-site installation with a vendor bundle (service route)
 
@@ -355,5 +383,7 @@ a one-time 49 euros (see `rechtstexte/`). Third-party licences and
 attributions: `THIRD_PARTY_LICENSES.md` and `NOTICE` (among others
 whisper.cpp, @fugood/whisper.node, the GGML model
 primeline/whisper-large-v3-turbo-german in the cstr conversion,
-Silero VAD v5.1.2, React, zod, Electron/Chromium). Security reports:
+Silero VAD v5.1.2, React, zod, Electron/Chromium). The built app carries
+these notices together with the licence texts of Electron and Chromium in
+the folder `lizenzen`. Security reports:
 `SECURITY.md`. Version history: `CHANGELOG.md`.

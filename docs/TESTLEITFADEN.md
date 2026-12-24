@@ -2,10 +2,23 @@
 
 # Testleitfaden für externe Tester
 
-Stand: 04.07.2026, Version 1.0.0-rc.2. Zielgruppe: technisch versierte
+Stand: 24.12.2026, Version 1.0.0-rc.3. Zielgruppe: technisch versierte
 Tester (Entwickler), die VoiceWall auf macOS oder Windows unabhängig
 prüfen. Danke fürs Testen: bitte ehrlich und gnadenlos, genau das
 brauchen wir.
+
+## Neu in 1.0.0-rc.3: bitte gezielt prüfen
+
+- **Weitersprechen nach einer Pause:** mehrere Sätze diktieren, nach
+  jedem kurz innehalten und sofort weitersprechen, dazu einmal deutlich
+  länger als 25 Sekunden am Stück. Es darf kein Wort fehlen.
+- **Zwischenablage:** vorher etwas kopieren, diktieren, rund zwei
+  Sekunden warten und einfügen. Es muss wieder der alte Inhalt kommen.
+  Danach dasselbe noch einmal, aber direkt nach dem Diktat selbst etwas
+  kopieren: Diese Kopie muss erhalten bleiben.
+- **Schnellnotiz, Zielanwendung ansagen und Mail diktieren:** ab Werk
+  aus beziehungsweise ohne Tastenkürzel, also erst in der Diktat-Ansicht
+  einschalten. Die Beschreibung steht im README.
 
 ## Neu in 1.0.0-rc.2: zweisprachige Oberfläche
 
@@ -45,6 +58,8 @@ Telemetrie. Das Kernversprechen ist beweisbar, nicht behauptet: siehe
 
 ## Voraussetzungen
 
+- macOS 13 (Ventura) oder neuer beziehungsweise Windows 10 oder neuer
+  (x64).
 - Node.js 26 (`node --version` muss v26.x zeigen), npm 11. Achtung
   Fehlpfad: Node 26 ist die "Current"-Linie; der Standard-Button auf
   <https://nodejs.org/en/download> liefert die ältere LTS-Version, die
@@ -68,9 +83,9 @@ Grundsatz review-then-run: erst Quellcode ansehen, dann ausführen.
 
 1. Repo per `git clone` beziehen (bitte nicht als ZIP: macOS setzt auf
    ZIP-Downloads das Quarantäne-Attribut und Gatekeeper blockiert dann
-   den Doppelklick auf die `.command`-Datei; Ausweg wäre Rechtsklick,
-   "Öffnen"), kurz reinschauen (`install/`, `scripts/`,
-   `package-lock.json`).
+   den Doppelklick auf die `.command`-Datei; Ausweg wäre der Start im
+   Terminal mit `bash install/voicewall-setup.sh`), kurz reinschauen
+   (`install/`, `scripts/`, `package-lock.json`).
 2. macOS: `install/voicewall-setup.command` doppelklicken (oder
    `bash install/voicewall-setup.sh`). Windows:
    `install\voicewall-setup.cmd` doppelklicken.

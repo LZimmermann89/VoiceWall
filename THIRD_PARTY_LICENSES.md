@@ -1,4 +1,4 @@
-# Drittanbieter-Lizenzen (VoiceWall 1.0.0-rc.2)
+# Drittanbieter-Lizenzen (VoiceWall 1.0.0-rc.3)
 
 Dieses Dokument listet alle in VoiceWall enthaltenen beziehungsweise für
 die Entwicklung genutzten Drittkomponenten mit ihren Lizenzen und
@@ -22,7 +22,7 @@ nachgewiesen.
 | react                                                      | 18.3.1              | MIT                                                    | https://github.com/facebook/react            |
 | react-dom                                                  | 18.3.1              | MIT                                                    | https://github.com/facebook/react            |
 | zod                                                        | 4.6.7               | MIT                                                    | https://github.com/colinhacks/zod            |
-| Electron (Laufzeitplattform, bündelt Chromium und Node.js) | 43.10.1             | MIT (Chromium/Node.js: eigene Lizenzen, siehe Hinweis) | https://github.com/electron/electron         |
+| Electron (Laufzeitplattform, bündelt Chromium und Node.js) | 45.8.2              | MIT (Chromium/Node.js: eigene Lizenzen, siehe Hinweis) | https://github.com/electron/electron         |
 
 Hinweis zu zod: In `package.json` steht zod unter `devDependencies`,
 weil electron-vite Pakete aus `dependencies` beim Main- und
@@ -30,12 +30,19 @@ Preload-Build externalisiert, der sandboxed Preload aber vollständig
 gebündelten Code braucht. Funktional ist zod eine gebündelte
 Laufzeit-Abhängigkeit und wird deshalb hier gelistet.
 
-Hinweis zu Electron/Chromium: Die ausgelieferte App enthält Chromium und
-Node.js als Teil von Electron. Deren vollständige Lizenz- und
-Attributions-Sammlungen (BSD-artige und weitere Lizenzen) liegen dem
-Electron-Paket bei (`node_modules/electron/dist/LICENSE` und
-`node_modules/electron/dist/LICENSES.chromium.html`) und werden mit dem
-App-Bundle mitgeliefert.
+Hinweis zu Electron/Chromium: Die ausgelieferte App enthält als Teil von
+Electron 45.8.2 auch Chromium 156 und Node.js 24.24.0. Deren vollständige
+Lizenz- und Attributions-Sammlungen (BSD-artige und weitere Lizenzen)
+liegen dem Electron-Paket bei (`node_modules/electron/dist/LICENSE` und
+`node_modules/electron/dist/LICENSES.chromium.html`) und werden mit der
+App mitgeliefert.
+
+Ablage in der gebauten App: Dieses Dokument, `LICENSE` und `NOTICE`
+liegen im Ordner `lizenzen`, die beiden Dateien von Electron darunter in
+`lizenzen/electron`. Unter macOS ist das
+`VoiceWall.app/Contents/Resources/lizenzen` (im Finder per Rechtsklick
+auf die App, „Paketinhalt zeigen“), unter Windows `resources\lizenzen`
+im Programmordner.
 
 ## 2. Modelle (werden bei der Einrichtung geladen oder offline eingespielt)
 

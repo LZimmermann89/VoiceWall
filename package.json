@@ -1,6 +1,6 @@
 {
   "name": "voicewall",
-  "version": "1.0.0-rc.2",
+  "version": "1.0.0-rc.3",
   "private": true,
   "description": "VoiceWall: 100 Prozent lokales, DSGVO-konformes Sprachdiktiergeraet fuer Mac und Windows.",
   "license": "MIT",
@@ -36,7 +36,7 @@
     "@types/react": "18.3.31",
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "5.2.0",
-    "electron": "43.10.1",
+    "electron": "45.8.2",
     "electron-builder": "26.18.1",
     "electron-vite": "5.0.0",
     "eslint": "10.17.0",

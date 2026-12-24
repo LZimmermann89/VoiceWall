@@ -21,14 +21,18 @@
  * der Zwischenablage, damit der Nutzer es manuell einfuegen kann; es wird dann
  * NICHT wiederhergestellt. Der Text geht nie verloren.
  *
+ * Asynchrone Schnittstelle: Seit Electron 44 liefern readText und writeText
+ * Promises. Jeder Zugriff wird abgewartet, bevor der naechste Schritt beginnt;
+ * sonst koennte das Einfuegen dem Schreiben zuvorkommen, und der Vergleich vor
+ * der Wiederherstellung wuerde ein Promise statt des Textes pruefen.
+ *
  * ConcealedType-Befund (empirisch, Electron 43.0.0, macOS): Jeder
- * clipboard.write*-Aufruf loescht das Pasteboard vollstaendig. writeText plus
- * writeBuffer('org.nspasteboard.ConcealedType') im Anschluss loescht den Text;
- * die umgekehrte Reihenfolge loescht den Marker; clipboard.write({...}) kennt
- * keine Custom-Typen. Text UND ConcealedType-Marker gleichzeitig sind mit der
- * Electron-Clipboard-API daher NICHT setzbar (ein natives Addon dafuer wird
- * bewusst nicht eingefuehrt). Die wirksame Massnahme ist stattdessen die
- * hier implementierte sofortige Wiederherstellung/Ueberschreibung.
+ * clipboard.write*-Aufruf loescht das Pasteboard vollstaendig, Text und
+ * ConcealedType-Marker waren mit der damaligen API NICHT gleichzeitig setzbar
+ * (ein natives Addon dafuer wird bewusst nicht eingefuehrt). Seit Electron 44
+ * nimmt clipboard.write mehrere Formate in einem Vorgang an; der Marker ist
+ * damit noch nicht umgesetzt und nicht erprobt. Die wirksame Massnahme bleibt
+ * die hier implementierte sofortige Wiederherstellung/Ueberschreibung.
  *
  * Das Clipboard wird als schmales Interface injiziert (unit-testbar ohne
  * Electron); der FlowController reicht Electrons `clipboard` durch.
@@ -37,8 +41,8 @@ import type { Result } from '../../shared/result';
 
 /** Schmale, mockbare Sicht auf die System-Zwischenablage (nur Text). */
 export interface ClipboardLike {
-  readText(): string;
-  writeText(text: string): void;
+  readText(): Promise<string>;
+  writeText(text: string): Promise<void>;
 }
 
 export interface ClipboardSequenceOptions {
@@ -88,10 +92,11 @@ export async function runClipboardSequence(
   deps: ClipboardSequenceDeps,
 ): Promise<ClipboardSequenceResult> {
   // (a) Alten Inhalt sichern (Text-Repraesentation, RAM-only).
-  const previousText = deps.clipboard.readText();
+  const previousText = await deps.clipboard.readText();
 
-  // (b) Transkript in die Zwischenablage. Einziger Datenweg des Textes.
-  deps.clipboard.writeText(transcript);
+  // (b) Transkript in die Zwischenablage. Einziger Datenweg des Textes; das
+  // Einfuegen darf erst beginnen, wenn das Schreiben abgeschlossen ist.
+  await deps.clipboard.writeText(transcript);
 
   // (c) Paste ausloesen, falls moeglich.
   const pasteResult = deps.paste === null ? null : await deps.paste();
@@ -108,10 +113,10 @@ export async function runClipboardSequence(
     }
     await deps.delay(options.restoreDelayMs);
     // Race-Schutz: nur wiederherstellen, wenn noch das Transkript drinsteht.
-    if (deps.clipboard.readText() !== transcript) {
+    if ((await deps.clipboard.readText()) !== transcript) {
       return 'skipped-user-copied';
     }
-    deps.clipboard.writeText(previousText);
+    await deps.clipboard.writeText(previousText);
     return 'restored';
   })();
 
