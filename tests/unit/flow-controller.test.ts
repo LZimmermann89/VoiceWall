@@ -18,89 +18,12 @@ import { defaultGlobalConfig } from '../../src/shared/config';
 import type { OverlayStatePayload } from '../../src/shared/types';
 import type { DictationOrchestrator, FlowStatus } from '../../src/main/stt/orchestrator';
 import type { Logger } from '../../src/main/log/logger';
+import { EREIGNIS, setzeAttrappeZurueck, zustand } from './electron-attrappe';
 
-const attrappe = vi.hoisted(() => {
-  const zustand = {
-    kuerzel: new Map<string, () => void>(),
-    ipc: new Map<string, () => void>(),
-    zwischenablage: '',
-    schreibfehler: null as Error | null,
-    aufbereitungsfehler: null as Error | null,
-    overlay: [] as unknown[],
-    eingefuegt: [] as string[],
-  };
-  class Fenster {
-    readonly webContents = {
-      isLoading: (): boolean => false,
-      send: (_kanal: string, inhalt: unknown): void => {
-        zustand.overlay.push(inhalt);
-      },
-    };
-    isDestroyed = (): boolean => false;
-    isVisible = (): boolean => false;
-    setAlwaysOnTop = (): void => undefined;
-    setVisibleOnAllWorkspaces = (): void => undefined;
-    setBounds = (): void => undefined;
-    showInactive = (): void => undefined;
-    hide = (): void => undefined;
-    destroy = (): void => undefined;
-    loadFile = (): Promise<void> => Promise.resolve();
-    loadURL = (): Promise<void> => Promise.resolve();
-  }
-  class Tray {
-    setToolTip = (): void => undefined;
-    setContextMenu = (): void => undefined;
-    setImage = (): void => undefined;
-    destroy = (): void => undefined;
-  }
-  const electron = {
-    app: { isPackaged: false },
-    BrowserWindow: Fenster,
-    Tray,
-    Menu: { buildFromTemplate: (): object => ({}) },
-    nativeImage: {
-      createEmpty: (): object => ({
-        addRepresentation: (): void => undefined,
-        setTemplateImage: (): void => undefined,
-      }),
-    },
-    screen: {
-      getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }),
-    },
-    powerMonitor: { on: (): void => undefined },
-    shell: {},
-    systemPreferences: { isTrustedAccessibilityClient: (): boolean => true },
-    utilityProcess: {},
-    ipcMain: {
-      handle: (): void => undefined,
-      on: (kanal: string, rueckruf: () => void): void => {
-        zustand.ipc.set(kanal, rueckruf);
-      },
-    },
-    globalShortcut: {
-      register: (kuerzel: string, rueckruf: () => void): boolean => {
-        zustand.kuerzel.set(kuerzel, rueckruf);
-        return true;
-      },
-      unregisterAll: (): void => {
-        zustand.kuerzel.clear();
-      },
-    },
-    clipboard: {
-      readText: (): Promise<string> => Promise.resolve(zustand.zwischenablage),
-      writeText: (text: string): Promise<void> => {
-        if (zustand.schreibfehler !== null) {
-          return Promise.reject(zustand.schreibfehler);
-        }
-        zustand.zwischenablage = text;
-        return Promise.resolve();
-      },
-    },
-  };
-  return { zustand, electron };
-});
+vi.mock('electron', async () => (await import('./electron-attrappe')).electron);
 
-vi.mock('electron', () => attrappe.electron);
+const eingefuegt: string[] = [];
+let aufbereitungsfehler: Error | null = null;
 
 // Nie wirklich einfuegen: der Adapter haelt nur fest, was eingefuegt wuerde.
 vi.mock('../../src/main/paste/index', () => ({
@@ -109,7 +32,7 @@ vi.mock('../../src/main/paste/index', () => ({
     value: {
       id: 'attrappe',
       paste: () => {
-        attrappe.zustand.eingefuegt.push(attrappe.zustand.zwischenablage);
+        eingefuegt.push(zustand.zwischenablage);
         return Promise.resolve({ ok: true, value: undefined });
       },
     },
@@ -121,8 +44,8 @@ vi.mock('../../src/shared/textaufbereitung', async (importOriginal) => {
   return {
     ...original,
     aufbereitenText: (...argumente: Parameters<typeof original.aufbereitenText>): string => {
-      if (attrappe.zustand.aufbereitungsfehler !== null) {
-        throw attrappe.zustand.aufbereitungsfehler;
+      if (aufbereitungsfehler !== null) {
+        throw aufbereitungsfehler;
       }
       return original.aufbereitenText(...argumente);
     },
@@ -155,7 +78,7 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
   let sprich: (text: string) => void;
 
   const druecke = (kuerzel: string): void => {
-    const rueckruf = attrappe.zustand.kuerzel.get(kuerzel);
+    const rueckruf = zustand.kuerzel.get(kuerzel);
     if (rueckruf === undefined) {
       throw new Error(`Kuerzel ${kuerzel} ist nicht registriert.`);
     }
@@ -166,7 +89,7 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
       expect(status().flowState).toBe('idle');
     });
   const letztesOverlay = (): OverlayStatePayload | undefined =>
-    attrappe.zustand.overlay.at(-1) as OverlayStatePayload | undefined;
+    zustand.overlay.at(-1) as OverlayStatePayload | undefined;
   /** Ein vollstaendiges Diktat: druecken, sprechen, druecken, Ende abwarten. */
   const diktiere = async (text: string, kuerzel = DIKTAT_KUERZEL): Promise<void> => {
     druecke(kuerzel);
@@ -177,15 +100,9 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
   };
 
   beforeEach(async () => {
-    Object.assign(attrappe.zustand, {
-      zwischenablage: 'VORHER',
-      schreibfehler: null,
-      aufbereitungsfehler: null,
-      overlay: [],
-      eingefuegt: [],
-    });
-    attrappe.zustand.kuerzel.clear();
-    attrappe.zustand.ipc.clear();
+    setzeAttrappeZurueck();
+    eingefuegt.length = 0;
+    aufbereitungsfehler = null;
 
     ordner = await mkdtemp(join(tmpdir(), 'voicewall-flow-'));
     const vorgabe = defaultGlobalConfig();
@@ -217,6 +134,8 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
       configWriter: new GlobalConfigWriter({ userDataPath: ordner, logger }),
       orchestrator: {
         ...orchestrator,
+        // Das Mikrofon war offen: Der zweite Druck schliesst das Diktat ab.
+        hatAufnahmeBegonnen: true,
         abortDictation: () => Promise.resolve(),
         notifyStatusChanged: () => undefined,
         setTranscriptListener: (neu: typeof empfaenger) => {
@@ -249,10 +168,10 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
   });
 
   it('abgelehnte Zwischenablage: Meldung, Text bleibt kopierbar, naechstes Diktat laeuft', async () => {
-    attrappe.zustand.schreibfehler = new TypeError(`Ungueltiger Wert: Der ${GEHEIM} fliegt.`);
+    zustand.schreibfehler = new TypeError(`Ungueltiger Wert: Der ${GEHEIM} fliegt.`);
     await diktiere(`Der ${GEHEIM} fliegt.`);
 
-    expect(attrappe.zustand.eingefuegt).toEqual([]);
+    expect(eingefuegt).toEqual([]);
     expect(status().lastTranscript).toBe(`Der ${GEHEIM} fliegt.`);
     expect(orchestrator.reportFlowError).toHaveBeenCalledExactlyOnceWith(
       texte().flow.uebergabeFehlgeschlagen,
@@ -269,24 +188,24 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
 
     // Solange die Zwischenablage ablehnt, sagt auch der Kopieren-Knopf des
     // Overlays Bescheid; danach liefert er den Text.
-    attrappe.zustand.ipc.get(IpcChannel.OverlayCopyLast)?.();
+    zustand.ipc.get(IpcChannel.OverlayCopyLast)?.(EREIGNIS);
     await vi.waitFor(() => {
       expect(letztesOverlay()?.message).toBe(texte().flow.kopierenFehlgeschlagen);
     });
-    attrappe.zustand.schreibfehler = null;
-    attrappe.zustand.ipc.get(IpcChannel.OverlayCopyLast)?.();
+    zustand.schreibfehler = null;
+    zustand.ipc.get(IpcChannel.OverlayCopyLast)?.(EREIGNIS);
     await vi.waitFor(() => {
-      expect(attrappe.zustand.zwischenablage).toBe(`Der ${GEHEIM} fliegt.`);
+      expect(zustand.zwischenablage).toBe(`Der ${GEHEIM} fliegt.`);
     });
 
     await diktiere('Zweites Diktat.');
-    expect(attrappe.zustand.eingefuegt).toEqual(['Zweites Diktat.']);
+    expect(eingefuegt).toEqual(['Zweites Diktat.']);
     expect(letztesOverlay()?.kind).toBe('done');
     expect(protokoll.join('\n')).not.toContain(GEHEIM);
   });
 
   it('Schnellnotiz ohne Speicherort und ohne Zwischenablage endet ebenso sauber', async () => {
-    attrappe.zustand.schreibfehler = new Error('abgelehnt');
+    zustand.schreibfehler = new Error('abgelehnt');
     await diktiere('Rueckruf bei Frau Weber.', NOTIZ_KUERZEL);
 
     expect(status().lastTranscript).toBe('Rueckruf bei Frau Weber.');
@@ -295,13 +214,13 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
     );
 
     // Der Notizmodus gilt nur fuer die gescheiterte Sitzung.
-    attrappe.zustand.schreibfehler = null;
+    zustand.schreibfehler = null;
     await diktiere('Normales Diktat.');
-    expect(attrappe.zustand.eingefuegt).toEqual(['Normales Diktat.']);
+    expect(eingefuegt).toEqual(['Normales Diktat.']);
   });
 
   it('Fehler schon in der Aufbereitung: die Rohfassung steht bereit', async () => {
-    attrappe.zustand.aufbereitungsfehler = new Error('kaputt');
+    aufbereitungsfehler = new Error('kaputt');
     await diktiere('Der Vertrag ist da.');
     expect(status().lastTranscript).toBe('Der Vertrag ist da.');
     expect(letztesOverlay()?.kind).toBe('error');
@@ -318,7 +237,7 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
   it('Fehler beim Abschluss der Aufnahme: vorhandener Text wird uebergeben', async () => {
     orchestrator.stopDictationAndFlush.mockRejectedValueOnce(new Error('kaputt'));
     await diktiere('Der Vertrag ist da.');
-    expect(attrappe.zustand.eingefuegt).toEqual(['Der Vertrag ist da.']);
+    expect(eingefuegt).toEqual(['Der Vertrag ist da.']);
   });
 
   it('Fehler beim Aufnahmestart: Meldung, Ruhezustand, kein haengender Notizmodus', async () => {
@@ -336,7 +255,7 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
     expect(letztesOverlay()?.message).toBe('Modell fehlt.');
 
     await diktiere('Normales Diktat.');
-    expect(attrappe.zustand.eingefuegt).toEqual(['Normales Diktat.']);
+    expect(eingefuegt).toEqual(['Normales Diktat.']);
   });
 
   it('Orchestrator: eine gescheiterte Statusmeldung haelt den Stopp nicht auf', async () => {

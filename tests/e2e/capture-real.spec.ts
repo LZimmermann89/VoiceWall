@@ -167,3 +167,60 @@ test('Echter Aufnahmepfad: Worklet laedt, Fake-Mikrofon erzeugt Pegel (kein Mikr
     await app.close();
   }
 });
+
+test('Stopp gleich nach dem Start: das Mikrofon bleibt zu, die naechste Aufnahme laeuft', async () => {
+  test.skip(!modelsAvailable, 'Whisper-/VAD-Modelle liegen nicht im lokalen userData.');
+
+  const { app, window } = await launchApp({
+    withCompany: true,
+    linkModels: true,
+    withConsent: true,
+    extraArgs: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  });
+  const pegelwerte = (): Promise<number> =>
+    window.evaluate(() => (globalThis as unknown as PegelSammler).__pegel?.length ?? 0);
+  /** Zahl der Pegelwerte, die in drei Sekunden ankommen (offen: etwa 30). */
+  const tonInDreiSekunden = async (): Promise<number> => {
+    const vorher = await pegelwerte();
+    await window.waitForTimeout(3000);
+    return (await pegelwerte()) - vorher;
+  };
+  /** Start und Stopp unmittelbar hintereinander, ohne auf das Mikrofon zu warten. */
+  const antippen = (): Promise<void> =>
+    window.evaluate(async () => {
+      const { voicewall } = globalThis as unknown as CaptureBridge;
+      await voicewall.startDictation();
+      await voicewall.stopDictation();
+    });
+  try {
+    await window.evaluate(async () => {
+      const w = globalThis as unknown as CaptureBridge & PegelSammler;
+      const pegel: number[] = [];
+      w.__pegel = pegel;
+      w.voicewall.onAudioLevel((level) => {
+        pegel.push(level.rms);
+      });
+      await w.voicewall.prepareModels();
+    });
+
+    // Beim ersten Mal laedt das Aufnahmefenster noch, beim zweiten Mal steht
+    // es, und nur das Mikrofon wird noch geoeffnet.
+    for (const zustand of ['ladendes Aufnahmefenster', 'geladenes Aufnahmefenster']) {
+      await antippen();
+      await window.waitForTimeout(1000);
+      expect(await tonInDreiSekunden(), zustand).toBe(0);
+    }
+
+    // Gegenprobe: Die Messung sieht Ton, und der Stopp beendet ihn.
+    const gestartet = await window.evaluate(() =>
+      (globalThis as unknown as CaptureBridge).voicewall.startDictation(),
+    );
+    expect(gestartet.ok).toBe(true);
+    await expect.poll(pegelwerte, { timeout: PEGEL_TIMEOUT_MS }).toBeGreaterThan(0);
+    await window.evaluate(() => (globalThis as unknown as CaptureBridge).voicewall.stopDictation());
+    await window.waitForTimeout(500);
+    expect(await tonInDreiSekunden()).toBe(0);
+  } finally {
+    await app.close();
+  }
+});

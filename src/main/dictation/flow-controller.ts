@@ -115,6 +115,12 @@ export class DictationFlowController {
    * spaeteres normales Diktat nicht versehentlich als Notiz endet.
    */
   private notizSession = false;
+  /**
+   * Zaehlt bei jedem Start, Stopp und Abbruch weiter. Wer auf den Orchestrator
+   * gewartet hat, erkennt daran, dass inzwischen etwas anderes gilt, und fasst
+   * Zustand, Tray und Overlay nicht mehr an.
+   */
+  private ablauf = 0;
   private lastTranscript: string | null = null;
   private sessionSegments: string[] = [];
   /** Summierte Audiolaenge der Sitzung (fuer `dauer_sekunden`). */
@@ -203,6 +209,15 @@ export class DictationFlowController {
 
   /** Diktat-Toggle (Hotkey oder Tray-Menue). */
   toggle(): void {
+    if (this.state === 'recording' && !this.deps.orchestrator.hatAufnahmeBegonnen) {
+      // Engine oder Aufnahmefenster laden noch: Es gibt nichts zu verschriften.
+      this.dispatch('cancel');
+      this.showOverlay(
+        { kind: 'no-speech', message: texte().flow.nichtsAufgenommen },
+        OVERLAY_DONE_VISIBLE_MS,
+      );
+      return;
+    }
     this.dispatch('toggle');
   }
 
@@ -218,15 +233,21 @@ export class DictationFlowController {
     if (this.state === 'idle') {
       this.notizSession = true;
     }
-    this.dispatch('toggle');
+    this.toggle();
   }
 
   /** Aufnahme von aussen abbrechen (Sperrbildschirm, Suspend). */
   cancel(reason: string): void {
-    if (this.state === 'recording' || this.state === 'transcribing') {
+    const eigeneAufnahme = this.state === 'recording' || this.state === 'transcribing';
+    if (eigeneAufnahme) {
       this.deps.logger.info(`Diktat abgebrochen (${reason}), Audio wird verworfen.`);
     }
     this.dispatch('cancel');
+    if (!eigeneAufnahme) {
+      // Auch eine Testaufnahme aus dem Hauptfenster endet hier; sie laeuft am
+      // Zustand dieses Controllers vorbei.
+      void this.deps.orchestrator.abortDictation();
+    }
   }
 
   /** Geordnetes Herunterfahren (Hotkey frei, Tray/Overlay weg). */
@@ -279,6 +300,8 @@ export class DictationFlowController {
   private async startRecording(): Promise<void> {
     this.sessionSegments = [];
     this.sessionAudioMs = 0;
+    this.ablauf += 1;
+    const ablauf = this.ablauf;
     let started: ActionResult;
     try {
       started = await this.deps.orchestrator.startDictation();
@@ -286,6 +309,10 @@ export class DictationFlowController {
       // Sonst bliebe der Zustand auf "recording", ohne Aufnahme und Meldung.
       this.deps.logger.error(`Aufnahmestart fehlgeschlagen: ${describeErrorWithoutMessage(error)}`);
       started = { ok: false, message: texte().generisch.internerFehler };
+    }
+    if (ablauf !== this.ablauf) {
+      // Waehrend des Ladens gestoppt oder abgebrochen; die Aufnahme laeuft nicht.
+      return;
     }
     if (!started.ok) {
       // Aufnahme kam nicht zustande: zurueck nach idle, Meldung anzeigen.
@@ -304,6 +331,8 @@ export class DictationFlowController {
   private async stopAndFlush(): Promise<void> {
     this.tray?.setRecording(false);
     this.showOverlay({ kind: 'transcribing', message: null }, null);
+    this.ablauf += 1;
+    const ablauf = this.ablauf;
     try {
       await this.deps.orchestrator.stopDictationAndFlush();
     } catch (error) {
@@ -312,11 +341,16 @@ export class DictationFlowController {
         `Abschluss der Aufnahme fehlgeschlagen: ${describeErrorWithoutMessage(error)}`,
       );
     }
+    if (ablauf !== this.ablauf) {
+      // Abgebrochen; ein inzwischen neu gestartetes Diktat nicht mit abschliessen.
+      return;
+    }
     // In jedem Fall weiter, sonst bliebe der Hotkey bis zum Neustart wirkungslos.
     this.dispatch('flush-complete');
   }
 
   private async abortRecording(): Promise<void> {
+    this.ablauf += 1;
     this.tray?.setRecording(false);
     this.sessionSegments = [];
     this.sessionAudioMs = 0;

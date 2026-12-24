@@ -30,6 +30,8 @@ Dritter Release-Kandidat. Das Wichtigste in Kürze:
 - **Kein hängendes Diktat mehr:** Scheitert die Übergabe des Textes,
   meldet VoiceWall das, hält den Text zum Kopieren bereit und nimmt das
   nächste Diktat sofort an.
+- **Abgebrochen heißt: Mikrofon zu.** Ein Stopp gilt jetzt auch, während
+  VoiceWall das Sprachmodell noch lädt.
 - **Gültige Signatur und Lizenzhinweise im Mac-Paket:** Das fertige
   Paket ist jetzt vollständig ad hoc signiert und bringt die
   Lizenztexte mit.
@@ -227,6 +229,27 @@ und Einstellungen bleiben erhalten.
   Tastenkürzel das nächste Diktat an. Scheitert der Kopieren-Knopf des
   Overlays, erscheint dafür eine eigene Meldung. Das Log nennt Fehlerart
   und Programmstelle, nie den diktierten Text.
+
+- Das Mikrofon konnte nach einem Abbruch noch anlaufen und offen bleiben:
+  Vor der ersten Aufnahme lädt VoiceWall das Sprachmodell. Wer in dieser
+  Zeit das Tastenkürzel ein zweites Mal drückte, den Bildschirm sperrte
+  oder den Rechner in den Ruhezustand schickte, dessen Aufnahme begann
+  nach dem Laden trotzdem. Dasselbe galt für die kurze Zeit, in der das
+  Mikrofon geöffnet wird. Ein Stopp oder Abbruch gilt jetzt in jedem
+  dieser Momente, auch beim Beenden der App. War beim zweiten Druck noch
+  nichts aufgenommen, sagt das Overlay genau das; der nächste Druck
+  startet normal.
+
+- Sperrbildschirm und Ruhezustand beenden jetzt auch eine laufende
+  Testaufnahme im Hauptfenster.
+
+- Mehrfaches schnelles Drücken des Tastenkürzels konnte das Sprachmodell
+  doppelt laden oder den laufenden Ladevorgang abbrechen. Das Modell wird
+  jetzt nur einmal geladen. Stürzt die Spracherkennung beim Laden ab oder
+  wird sie dabei beendet, bleibt der Start nicht mehr hängen.
+
+- Ließ sich die Aufnahme nach dem Öffnen des Mikrofons nicht einrichten,
+  blieb das Mikrofon offen. Es wird jetzt auch in diesem Fall geschlossen.
 
 - Kam eine Schnellnotiz nicht zustande, etwa weil das Sprachmodell
   fehlte, wurde das nächste normale Diktat als Notiz gespeichert und

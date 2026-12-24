@@ -76,6 +76,8 @@ export class WhisperEngineManager {
    */
   private lastContext: DictationContext | null = null;
   private shuttingDown = false;
+  /** Wartender start()-Aufrufer; bekommt immer genau ein Ergebnis. */
+  private startWaiter: ((result: Result<void, string>) => void) | null = null;
   private requestCounter = 0;
   private readonly pending = new Map<string, PendingSegment>();
   /** Wartende flushAndWait-Aufrufer (Hotkey-Stop), aufgeloest bei flush-done. */
@@ -94,70 +96,72 @@ export class WhisperEngineManager {
     private readonly logger: Logger,
   ) {}
 
-  /** Startet die Engine und wartet, bis das Modell geladen ist. */
-  async start(): Promise<Result<void, string>> {
-    return this.spawnAndInit();
-  }
-
-  private spawnAndInit(): Promise<Result<void, string>> {
+  /**
+   * Startet die Engine und wartet, bis das Modell geladen ist. Das Ergebnis
+   * kommt in jedem Fall: auch wenn der Prozess beim Laden abstuerzt und erst
+   * ein Neustart gelingt oder die Engine waehrend des Ladens beendet wird.
+   */
+  start(): Promise<Result<void, string>> {
     return new Promise((resolve) => {
-      this.ready = false;
-      const child = utilityProcess.fork(this.workerPath, [], {
-        stdio: 'pipe',
-        serviceName: 'voicewall-whisper',
-      });
-      this.child = child;
-
-      let settled = false;
-      const settle = (result: Result<void, string>): void => {
-        if (!settled) {
-          settled = true;
-          resolve(result);
-        }
-      };
-
-      // Native Ausgaben laufen durch die Allowlist-Schleuse: nur bekannt
-      // unkritische Zeilen erreichen die Logdatei, alles andere bleibt im
-      // RAM-Puffer, weil Randfall-Zeilen Transkripttext tragen koennen.
-      child.stdout?.on('data', (data: Buffer) => {
-        routeNativeOutput(this.logger, this.nativeLogBuffer, 'stdout', data.toString());
-      });
-      child.stderr?.on('data', (data: Buffer) => {
-        routeNativeOutput(this.logger, this.nativeLogBuffer, 'stderr', data.toString());
-      });
-
-      child.on('message', (raw: unknown) => {
-        const parsed = workerEventSchema.safeParse(raw);
-        if (!parsed.success) {
-          this.logger.warn(`Ungueltiges Worker-Event verworfen: ${parsed.error.message}`);
-          return;
-        }
-        this.handleEvent(parsed.data, settle);
-      });
-
-      child.on('exit', (code: number) => {
-        this.handleExit(code, settle);
-      });
-
-      this.post({
-        type: 'init',
-        whisperModelPath: this.config.whisperModelPath,
-        sileroModelPath: this.config.sileroModelPath,
-        useGpu: this.config.useGpu,
-        minSpeechDurationMs: this.config.minSpeechDurationMs,
-        minSilenceDurationMs: this.config.minSilenceDurationMs,
-        maxSpeechDurationS: this.config.maxSpeechDurationS,
-        vadThreshold: this.config.vadThreshold,
-        // UI-Sprache fuer die wenigen nutzersichtbaren Worker-Texte.
-        uiLanguage: getUiLanguage(),
-      });
+      this.startWaiter = resolve;
+      this.spawnAndInit();
     });
   }
 
-  private handleEvent(
-    event: WorkerEvent,
-    settleStart: (result: Result<void, string>) => void,
-  ): void {
+  /** Meldet das Startergebnis; false, wenn niemand (mehr) darauf wartet. */
+  private settleStart(result: Result<void, string>): boolean {
+    const waiter = this.startWaiter;
+    this.startWaiter = null;
+    waiter?.(result);
+    return waiter !== null;
+  }
+
+  private spawnAndInit(): void {
+    this.ready = false;
+    const child = utilityProcess.fork(this.workerPath, [], {
+      stdio: 'pipe',
+      serviceName: 'voicewall-whisper',
+    });
+    this.child = child;
+
+    // Native Ausgaben laufen durch die Allowlist-Schleuse: nur bekannt
+    // unkritische Zeilen erreichen die Logdatei, alles andere bleibt im
+    // RAM-Puffer, weil Randfall-Zeilen Transkripttext tragen koennen.
+    child.stdout?.on('data', (data: Buffer) => {
+      routeNativeOutput(this.logger, this.nativeLogBuffer, 'stdout', data.toString());
+    });
+    child.stderr?.on('data', (data: Buffer) => {
+      routeNativeOutput(this.logger, this.nativeLogBuffer, 'stderr', data.toString());
+    });
+
+    child.on('message', (raw: unknown) => {
+      const parsed = workerEventSchema.safeParse(raw);
+      if (!parsed.success) {
+        this.logger.warn(`Ungueltiges Worker-Event verworfen: ${parsed.error.message}`);
+        return;
+      }
+      this.handleEvent(parsed.data);
+    });
+
+    child.on('exit', (code: number) => {
+      this.handleExit(code);
+    });
+
+    this.post({
+      type: 'init',
+      whisperModelPath: this.config.whisperModelPath,
+      sileroModelPath: this.config.sileroModelPath,
+      useGpu: this.config.useGpu,
+      minSpeechDurationMs: this.config.minSpeechDurationMs,
+      minSilenceDurationMs: this.config.minSilenceDurationMs,
+      maxSpeechDurationS: this.config.maxSpeechDurationS,
+      vadThreshold: this.config.vadThreshold,
+      // UI-Sprache fuer die wenigen nutzersichtbaren Worker-Texte.
+      uiLanguage: getUiLanguage(),
+    });
+  }
+
+  private handleEvent(event: WorkerEvent): void {
     switch (event.type) {
       case 'ready':
         this.ready = true;
@@ -172,11 +176,14 @@ export class WhisperEngineManager {
             uiLanguage: getUiLanguage(),
           });
         }
-        settleStart(ok(undefined));
+        this.settleStart(ok(undefined));
         return;
       case 'init-error':
         this.logger.error(`Engine-Initialisierung fehlgeschlagen: ${event.message}`);
-        settleStart(err(event.message));
+        // Wartet kein Aufrufer (Neustart nach Absturz), direkt an die UI melden.
+        if (!this.settleStart(err(event.message))) {
+          this.callbacks.onFatal(event.message);
+        }
         return;
       case 'transcript': {
         const transcript: TranscriptEvent = {
@@ -219,7 +226,7 @@ export class WhisperEngineManager {
     }
   }
 
-  private handleExit(code: number, settleStart: (result: Result<void, string>) => void): void {
+  private handleExit(code: number): void {
     this.ready = false;
     // Alle offenen Einmal-Transkriptionen scheitern lassen, nie haengen.
     for (const [requestId] of this.pending) {
@@ -244,19 +251,16 @@ export class WhisperEngineManager {
     if (this.restarts >= MAX_RESTARTS) {
       const message = texte().engine.mehrfachAbgestuerzt;
       this.logger.error(message);
-      this.callbacks.onFatal(message);
-      settleStart(err(message));
+      if (!this.settleStart(err(message))) {
+        this.callbacks.onFatal(message);
+      }
       return;
     }
     this.restarts += 1;
     this.logger.info(
       `Starte Whisper-Engine neu (Versuch ${String(this.restarts)}/${String(MAX_RESTARTS)}).`,
     );
-    void this.spawnAndInit().then((result) => {
-      if (!result.ok) {
-        this.callbacks.onFatal(result.error);
-      }
-    });
+    this.spawnAndInit();
   }
 
   private resolvePending(requestId: string, result: Result<TranscriptEvent | null, string>): void {
@@ -370,11 +374,13 @@ export class WhisperEngineManager {
   /** Fährt die Engine geordnet herunter. */
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
-    if (this.child !== null) {
+    this.settleStart(err(texte().engine.beendetVorErgebnis));
+    const child = this.child;
+    if (child !== null) {
       this.post({ type: 'shutdown' });
       // Kurze Kulanzzeit fuer sauberes release(), dann hart beenden.
       await new Promise((resolve) => setTimeout(resolve, 200));
-      this.child.kill();
+      child.kill();
       this.child = null;
     }
   }

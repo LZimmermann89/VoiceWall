@@ -63,15 +63,40 @@ interface CaptureRuntime {
 }
 
 let runtime: CaptureRuntime | null = null;
-let starting = false;
+/**
+ * Kennung des Starts, der gerade das Mikrofon oeffnet. Ein Stopp loescht sie:
+ * getUserMedia laesst sich nicht abbrechen, der Start prueft deshalb nach jedem
+ * Warten, ob er noch gilt, und gibt das Mikrofon sonst sofort wieder frei.
+ */
+let laufenderStart: symbol | null = null;
+
+/** Mikrofon, Audio-Kontext und Worklet-URL freigeben. */
+async function gibFrei(
+  stream: MediaStream | null,
+  context: AudioContext | null,
+  blobUrl: string | null,
+): Promise<void> {
+  for (const track of stream?.getTracks() ?? []) {
+    track.stop();
+  }
+  if (blobUrl !== null) {
+    URL.revokeObjectURL(blobUrl);
+  }
+  await context?.close();
+}
 
 async function startCapture(): Promise<void> {
-  if (runtime !== null || starting) {
+  if (runtime !== null || laufenderStart !== null) {
     return;
   }
-  starting = true;
+  const start = Symbol('aufnahmestart');
+  laufenderStart = start;
+  const ueberholt = (): boolean => laufenderStart !== start;
+  let stream: MediaStream | null = null;
+  let context: AudioContext | null = null;
+  let blobUrl: string | null = null;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
+    stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         channelCount: 1,
         echoCancellation: false,
@@ -80,13 +105,22 @@ async function startCapture(): Promise<void> {
       },
     });
 
-    const context = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
+    if (ueberholt()) {
+      await gibFrei(stream, context, blobUrl);
+      return;
+    }
+
+    context = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
     const contextRate = context.sampleRate;
 
     // AudioWorklet-Modul als Blob-URL laden (umgeht die file://-Falle).
     const blob = new Blob([workletSource], { type: 'application/javascript' });
-    const blobUrl = URL.createObjectURL(blob);
+    blobUrl = URL.createObjectURL(blob);
     await context.audioWorklet.addModule(blobUrl);
+    if (ueberholt()) {
+      await gibFrei(stream, context, blobUrl);
+      return;
+    }
 
     const source = context.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(context, 'pcm-collector');
@@ -112,16 +146,23 @@ async function startCapture(): Promise<void> {
     runtime = { stream, context, node, source, blobUrl };
     capture.reportStarted();
   } catch (error) {
-    // Nur das technische DETAIL senden: die nutzersichtbare
-    // Meldung baut der Main-Prozess aus dem Text-Katalog in der aktuellen
-    // UI-Sprache (orchestrator.ts, Kanal capture:error).
-    capture.reportError(error instanceof Error ? error.message : String(error));
+    // Nach einem Stopp interessiert der Fehler niemanden mehr. Sonst nur das
+    // technische DETAIL senden: die nutzersichtbare Meldung baut der
+    // Main-Prozess aus dem Text-Katalog in der aktuellen UI-Sprache
+    // (orchestrator.ts, Kanal capture:error).
+    if (!ueberholt()) {
+      capture.reportError(error instanceof Error ? error.message : String(error));
+    }
+    await gibFrei(stream, context, blobUrl);
   } finally {
-    starting = false;
+    if (!ueberholt()) {
+      laufenderStart = null;
+    }
   }
 }
 
 async function stopCapture(): Promise<void> {
+  laufenderStart = null;
   if (runtime === null) {
     return;
   }
@@ -130,11 +171,7 @@ async function stopCapture(): Promise<void> {
   active.source.disconnect();
   active.node.disconnect();
   active.node.port.onmessage = null;
-  for (const track of active.stream.getTracks()) {
-    track.stop();
-  }
-  URL.revokeObjectURL(active.blobUrl);
-  await active.context.close();
+  await gibFrei(active.stream, active.context, active.blobUrl);
 }
 
 capture.onStart(() => {

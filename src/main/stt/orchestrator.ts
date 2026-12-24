@@ -130,6 +130,16 @@ export class DictationOrchestrator {
   private microphoneState: MicrophoneState = 'not-checked';
   private engineReady = false;
   private dictationActive = false;
+  /**
+   * Zaehlt bei jedem Stopp, jedem Abbruch und beim Beenden weiter. Ein Start
+   * merkt sich den Stand und vergleicht ihn nach jedem Warten: Ist er
+   * ueberholt, darf das Mikrofon nicht mehr anlaufen.
+   */
+  private abbruchZaehler = 0;
+  /** Hat das Aufnahmefenster das offene Mikrofon seit dem Start bestaetigt? */
+  private aufnahmeBestaetigt = false;
+  /** Die App wird beendet: keine Engine und keine Aufnahme mehr starten. */
+  private beendet = false;
   private lastError: string | null = null;
   private transcriptListener: ((text: string, audioMs: number) => void) | null = null;
   private flowStatusProvider: (() => FlowStatus) | null = null;
@@ -146,6 +156,8 @@ export class DictationOrchestrator {
   private engineHinweis: string | null = null;
 
   private engine: WhisperEngineManager | null = null;
+  /** Reiht Start, Tausch und Entladen der Engine hintereinander ein. */
+  private engineKette: Promise<unknown> = Promise.resolve();
   private captureWindow: BrowserWindow | null = null;
   /** Laeuft gerade ein Einzel-Download des Modelle-Reiters (seriell)? */
   private modelDownloadActive = false;
@@ -259,6 +271,7 @@ export class DictationOrchestrator {
       }
     });
     ipcMain.on(IpcChannel.CaptureStarted, () => {
+      this.aufnahmeBestaetigt = true;
       this.deps.logger.info('Capture-Fenster meldet: Aufnahme laeuft.');
     });
 
@@ -300,12 +313,7 @@ export class DictationOrchestrator {
       return;
     }
     this.modelChoice = choice;
-    if (this.engine !== null) {
-      await this.engine.shutdown();
-      this.engine = null;
-      this.engineReady = false;
-      this.engineLanguage = null;
-    }
+    await this.nacheinander(() => this.entladeEngine());
     await this.broadcastStatus();
   }
 
@@ -445,6 +453,11 @@ export class DictationOrchestrator {
   }
 
   private setError(message: string): void {
+    if (this.beendet) {
+      // Beim Beenden der App ist etwa ein abgebrochener Engine-Start gewollt.
+      this.deps.logger.info(message);
+      return;
+    }
     this.lastError = message;
     this.deps.logger.error(message);
     this.sendToMain(IpcChannel.DictationError, message);
@@ -622,15 +635,14 @@ export class DictationOrchestrator {
     if (required.includes(id)) {
       return { ok: false, message: texte().modelle.loeschenGesperrt(modelLabelFor(id)) };
     }
-    if (this.engine !== null && this.engineLanguage !== null) {
-      const engineModelId = whisperDescriptorForLanguage(this.engineLanguage, this.modelChoice).id;
-      if (engineModelId === id) {
-        await this.engine.shutdown();
-        this.engine = null;
-        this.engineReady = false;
-        this.engineLanguage = null;
+    await this.nacheinander(async () => {
+      if (
+        this.engineLanguage !== null &&
+        whisperDescriptorForLanguage(this.engineLanguage, this.modelChoice).id === id
+      ) {
+        await this.entladeEngine();
       }
-    }
+    });
     const removed = await removeModelFile(this.deps.userDataPath, descriptor);
     if (!removed.ok) {
       return { ok: false, message: removed.error };
@@ -641,27 +653,57 @@ export class DictationOrchestrator {
   }
 
   /**
+   * Fuehrt Eingriffe an der Engine nacheinander aus. Ohne diese Reihe wuerden
+   * zwei Starts kurz hintereinander (mehrfach gedruecktes Kuerzel) zwei
+   * Engine-Prozesse laden oder sich gegenseitig die ladende Engine beenden.
+   */
+  private nacheinander<T>(aktion: () => Promise<T>): Promise<T> {
+    const lauf = this.engineKette.then(aktion);
+    this.engineKette = lauf.catch(() => undefined);
+    return lauf;
+  }
+
+  /** Beendet eine laufende Engine geordnet (nur innerhalb der Reihe). */
+  private async entladeEngine(): Promise<void> {
+    if (this.engine === null) {
+      return;
+    }
+    await this.engine.shutdown();
+    this.engine = null;
+    this.engineReady = false;
+    this.engineLanguage = null;
+  }
+
+  private ensureEngine(
+    language: DictationLanguage,
+  ): Promise<{ ok: true } | { ok: false; message: string }> {
+    return this.nacheinander(() => this.stelleEngineBereit(language));
+  }
+
+  /**
    * Stellt die Engine fuer die gewuenschte Diktatsprache sicher. Laeuft
    * bereits eine Engine mit dem Modell einer ANDEREN Sprache, wird sie
    * geordnet beendet und mit dem richtigen Modell neu gestartet
    * (Modellwechsel = Engine-Neustart; deutsche Statusmeldung in der UI).
    */
-  private async ensureEngine(
+  private async stelleEngineBereit(
     language: DictationLanguage,
   ): Promise<{ ok: true } | { ok: false; message: string }> {
     if (this.engine !== null && this.engine.isReady && this.engineLanguage === language) {
       return { ok: true };
     }
-    if (this.engine !== null && this.engineLanguage !== language) {
-      this.engineHinweis =
-        language === 'en' ? texte().stt.sprachwechselEnglisch : texte().stt.sprachwechselDeutsch;
-      this.deps.logger.info(
-        `Diktatsprache gewechselt (${this.engineLanguage ?? 'unbekannt'} -> ${language}): Engine wird mit dem passenden Modell neu gestartet.`,
-      );
-      await this.broadcastStatus();
-      await this.engine.shutdown();
-      this.engine = null;
-      this.engineReady = false;
+    if (this.engine !== null) {
+      if (this.engineLanguage !== null && this.engineLanguage !== language) {
+        this.engineHinweis =
+          language === 'en' ? texte().stt.sprachwechselEnglisch : texte().stt.sprachwechselDeutsch;
+        this.deps.logger.info(
+          `Diktatsprache gewechselt (${this.engineLanguage} -> ${language}): Engine wird mit dem passenden Modell neu gestartet.`,
+        );
+        await this.broadcastStatus();
+      }
+      // Auch eine abgestuerzte oder nicht ladbare Engine erst beenden, sonst
+      // liefe ihr Prozess neben dem neuen weiter.
+      await this.entladeEngine();
     }
     const whisperId = whisperDescriptorForLanguage(language, this.modelChoice).id;
     const statuses = await getModelStatuses(this.deps.userDataPath, ALL_MODEL_DESCRIPTORS);
@@ -673,6 +715,9 @@ export class DictationOrchestrator {
         language === 'en' ? texte().stt.modelleFehlenEnglisch : texte().stt.modelleFehlenDeutsch;
       this.setError(message);
       return { ok: false, message };
+    }
+    if (this.beendet) {
+      return { ok: false, message: texte().engine.beendetVorErgebnis };
     }
 
     this.engine = new WhisperEngineManager(
@@ -730,15 +775,39 @@ export class DictationOrchestrator {
     return this.captureWindow;
   }
 
-  /** Testaufnahme starten. */
+  /**
+   * True, sobald das Mikrofon seit dem letzten Start wirklich offen war. Vorher
+   * kann es nichts Aufgenommenes geben.
+   */
+  get hatAufnahmeBegonnen(): boolean {
+    return this.aufnahmeBestaetigt;
+  }
+
+  /**
+   * Aufnahme starten (Tastenkuerzel oder Testaufnahme im Hauptfenster). Bis die
+   * Engine und das Aufnahmefenster geladen sind, koennen Sekunden vergehen.
+   * Kommt in dieser Zeit ein Stopp oder Abbruch, bleibt das Mikrofon zu.
+   */
   async startDictation(): Promise<{ ok: true } | { ok: false; message: string }> {
     if (!this.consentGranted) {
       return { ok: false, message: texte().stt.einwilligungZuerst };
     }
+    const stand = this.abbruchZaehler;
+    const ueberholt = (): boolean => stand !== this.abbruchZaehler;
+    const abgebrochen = { ok: false, message: texte().flow.nichtsAufgenommen } as const;
+    if (!this.dictationActive) {
+      this.aufnahmeBestaetigt = false;
+    }
     // Diktat-Kontext der aktiven Firma: Sprache bestimmt das Modell
     // (Engine-Neustart bei Wechsel), Prompt kommt aus dem Fach-Woerterbuch.
     const context = await this.resolveDictationContext();
+    if (ueberholt()) {
+      return abgebrochen;
+    }
     const engineOk = await this.ensureEngine(context.language);
+    if (ueberholt()) {
+      return abgebrochen;
+    }
     if (!engineOk.ok) {
       return engineOk;
     }
@@ -748,7 +817,9 @@ export class DictationOrchestrator {
 
     const window = this.ensureCaptureWindow();
     const sendStart = (): void => {
-      window.webContents.send(IpcChannel.CaptureStart);
+      if (!ueberholt()) {
+        window.webContents.send(IpcChannel.CaptureStart);
+      }
     };
     if (window.webContents.isLoading()) {
       window.webContents.once('did-finish-load', sendStart);
@@ -757,17 +828,26 @@ export class DictationOrchestrator {
     }
     this.dictationActive = true;
     await this.broadcastStatus();
-    return { ok: true };
+    return ueberholt() && !this.aufnahmeBestaetigt ? abgebrochen : { ok: true };
+  }
+
+  /**
+   * Schliesst das Mikrofon und macht einen noch ladenden Start ungueltig.
+   * Jeder Weg, der eine Aufnahme beendet, geht hier durch.
+   */
+  private schliesseMikrofon(): void {
+    this.abbruchZaehler += 1;
+    this.dictationActive = false;
+    if (this.captureWindow !== null && !this.captureWindow.isDestroyed()) {
+      this.captureWindow.webContents.send(IpcChannel.CaptureStop);
+    }
   }
 
   /** Testaufnahme stoppen und letztes Segment verarbeiten. */
   async stopDictation(): Promise<{ ok: true } | { ok: false; message: string }> {
-    if (this.captureWindow !== null && !this.captureWindow.isDestroyed()) {
-      this.captureWindow.webContents.send(IpcChannel.CaptureStop);
-    }
+    this.schliesseMikrofon();
     // Letztes akkumuliertes Segment verarbeiten.
     this.engine?.flush();
-    this.dictationActive = false;
     await this.broadcastStatus();
     return { ok: true };
   }
@@ -778,10 +858,7 @@ export class DictationOrchestrator {
    * beim Aufloesen des Promises bereits beim Transkript-Listener angekommen.
    */
   async stopDictationAndFlush(): Promise<void> {
-    if (this.captureWindow !== null && !this.captureWindow.isDestroyed()) {
-      this.captureWindow.webContents.send(IpcChannel.CaptureStop);
-    }
-    this.dictationActive = false;
+    this.schliesseMikrofon();
     await this.broadcastStatus();
     await this.engine?.flushAndWait(FLUSH_TIMEOUT_MS);
   }
@@ -791,11 +868,8 @@ export class DictationOrchestrator {
    * Capture stoppen, akkumuliertes Audio in der Engine verwerfen.
    */
   async abortDictation(): Promise<void> {
-    if (this.captureWindow !== null && !this.captureWindow.isDestroyed()) {
-      this.captureWindow.webContents.send(IpcChannel.CaptureStop);
-    }
+    this.schliesseMikrofon();
     this.engine?.reset();
-    this.dictationActive = false;
     await this.broadcastStatus();
   }
 
@@ -858,17 +932,19 @@ export class DictationOrchestrator {
     return { ok: true };
   }
 
-  /** Geordnetes Herunterfahren (Engine-Kind beenden). */
+  /**
+   * Geordnetes Herunterfahren: zuerst das Mikrofon schliessen, dann das
+   * Engine-Kind beenden. Laeuft ausserhalb der Engine-Reihe, damit eine noch
+   * ladende Engine das Beenden nicht aufhaelt.
+   */
   async shutdown(): Promise<void> {
-    if (this.engine !== null) {
-      await this.engine.shutdown();
-      this.engine = null;
-      this.engineLanguage = null;
-    }
+    this.beendet = true;
+    this.schliesseMikrofon();
     if (this.captureWindow !== null && !this.captureWindow.isDestroyed()) {
       this.captureWindow.destroy();
       this.captureWindow = null;
     }
+    await this.entladeEngine();
   }
 }
 

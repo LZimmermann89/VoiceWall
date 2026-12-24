@@ -754,6 +754,8 @@ export const de = {
         'Bei der Textübergabe ist ein Fehler aufgetreten. Der Text ist nicht verloren: Er steht im VoiceWall-Fenster unter "Diktat" und lässt sich dort kopieren. Details stehen im lokalen Log unter userData.',
       /** Kurzfassung für das Overlay (höchstens drei kurze Zeilen neben dem Kopieren-Knopf). */
       overlayUebergabeFehlgeschlagen: 'Übergabe gescheitert. Der Text ist noch da, bitte kopieren.',
+      /** Stopp oder Abbruch, bevor das Mikrofon offen war (auch im Overlay). */
+      nichtsAufgenommen: 'Abgebrochen. Es wurde nichts aufgenommen.',
       kopierenFehlgeschlagen: 'Kopieren fehlgeschlagen. Der Text steht im VoiceWall-Fenster.',
       notizHotkeyWieDiktat:
         'Diese Tastenkombination ist bereits der Diktat-Hotkey. Bitte für die Schnellnotiz eine andere wählen.',
