@@ -6,6 +6,12 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Geändert
+
+- Das Angebot einer kostenpflichtigen Einrichtung vor Ort entfällt.
+  README (deutsch und englisch) und Datenschutzerklärung sind angepasst.
+  Die Installation ohne Internet mit Vendor-Stand bleibt.
+
 ### Ausblick
 
 - Für 1.0.0 vorgesehen: bestandene manuelle Abnahme nach

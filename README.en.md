@@ -313,7 +313,7 @@ open the app once, then click "Open Anyway" in the system settings under
 "Privacy & Security" (the button stays visible for about an hour). On
 macOS 13 and 14: right-click the app, "Open".
 
-### On-site installation with a vendor bundle (service route)
+### On-site installation with a vendor bundle (without internet)
 
 This route runs completely offline at the customer's site and needs
 no preinstalled Node there. In advance, a vendor bundle is prepared
@@ -380,9 +380,7 @@ assessment (`AI-ACT-EINORDNUNG.md`).
 ## Licence
 
 MIT licence (see `LICENSE`): VoiceWall is free to use; the source
-code is free to review, self-install and pass on. Anyone who does not
-want to do the setup themselves can get it as an on-site service for
-a one-time 49 euros (see `rechtstexte/`). Third-party licences and
+code is free to review, self-install and pass on. Third-party licences and
 attributions: `THIRD_PARTY_LICENSES.md` and `NOTICE` (among others
 whisper.cpp, @fugood/whisper.node, the GGML model
 primeline/whisper-large-v3-turbo-german in the cstr conversion,

@@ -321,7 +321,7 @@ macOS 15: App einmal öffnen, dann in den Systemeinstellungen unter
 bleibt etwa eine Stunde sichtbar). Unter macOS 13 und 14: Rechtsklick
 auf die App, "Öffnen".
 
-### Vor-Ort-Installation mit Vendor-Stand (Dienstleistungsweg)
+### Vor-Ort-Installation mit Vendor-Stand (ohne Internet)
 
 Dieser Weg läuft beim Kunden komplett offline und braucht dort kein
 vorinstalliertes Node. Vorab wird auf einer Maschine mit Internet und
@@ -388,8 +388,7 @@ DSGVO-Beleg-Blatt für die Kundendokumentation
 
 MIT-Lizenz (siehe `LICENSE`): VoiceWall ist kostenlos nutzbar, der
 Quellcode ist zum Prüfen, Selbst-Installieren und Weitergeben frei.
-Wer die Einrichtung nicht selbst machen möchte, bekommt sie als
-Vor-Ort-Dienstleistung für einmalig 49 Euro (siehe `rechtstexte/`). Drittlizenzen und Attributionen: `THIRD_PARTY_LICENSES.md`
+Drittlizenzen und Attributionen: `THIRD_PARTY_LICENSES.md`
 und `NOTICE` (unter anderem whisper.cpp, @fugood/whisper.node, das
 GGML-Modell primeline/whisper-large-v3-turbo-german in der
 cstr-Konvertierung, Silero VAD v5.1.2, React, zod, Electron/Chromium).

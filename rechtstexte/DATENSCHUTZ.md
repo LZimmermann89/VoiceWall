@@ -82,8 +82,7 @@ Betrieb keine Daten sendet. Dieselben Proben sind in der App im Bereich
 
 Soweit der Anbieter personenbezogene Daten verarbeitet (das betrifft
 mangels Datenflusses aus der Software praktisch nur die Kommunikation
-mit Ihnen, etwa per E-Mail oder Telefon, sowie die Vertragsabwicklung
-des Vor-Ort-Dienstes), stehen Ihnen die Rechte aus Art. 15 bis 21 DSGVO
+mit Ihnen, etwa per E-Mail oder Telefon), stehen Ihnen die Rechte aus Art. 15 bis 21 DSGVO
 zu: Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung,
 Datenübertragbarkeit und Widerspruch. Sie haben zudem das Recht auf
 Beschwerde bei einer Datenschutz-Aufsichtsbehörde; für den Anbieter

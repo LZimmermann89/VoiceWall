@@ -76,8 +76,8 @@ Telemetrie. Das Kernversprechen ist beweisbar, nicht behauptet: siehe
   nötig: alle nativen Bausteine kommen prebuilt.
 - Rund 3 GB freier Plattenplatz, Internet für `npm ci` (die
   Selbst-Installation lädt die Abhängigkeiten online aus der
-  npm-Registry; der Offline-Vendor-Weg ist der
-  Vor-Ort-Dienstleistungsweg) und einmalig für den Modell-Download
+  npm-Registry; mit vorbereitetem Vendor-Stand geht es
+  ohne Internet) und einmalig für den Modell-Download
   (574 MB von huggingface.co, SHA-256-verifiziert; danach ist das der
   einzige Netzwerkzugriff, den du je sehen wirst).
 - Ein Mikrofon.
