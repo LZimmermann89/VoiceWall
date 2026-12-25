@@ -4,8 +4,7 @@ Dieses Dokument listet alle in VoiceWall enthaltenen beziehungsweise für
 die Entwicklung genutzten Drittkomponenten mit ihren Lizenzen und
 enthält die vollständigen Lizenztexte. Die Pflicht-Attributionen stehen
 zusätzlich in `NOTICE`; maschinenlesbar ist jeder Stand über die
-CycloneDX-SBOM (`npm run sbom`, je Release unter `release/`)
-nachgewiesen.
+CycloneDX-SBOM nachgewiesen, die `npm run sbom` erzeugt.
 
 ## 1. Laufzeit-Komponenten (werden in die App gebündelt oder von ihr geladen)
 

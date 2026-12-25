@@ -5,21 +5,13 @@ Verbindung mit der Verordnung (EU) 2022/2065 (Digital Services Act).
 
 ## Anbieter
 
-FERNAU Präzisionstechnik GmbH
-Merianstraße 5a
-64291 Darmstadt
+Lars Zimmermann
+Hunoldstraße 141
+26203 Wardenburg
 Deutschland
 
-Vertreten durch die Geschäftsführung: Clara Fernau, Theodor Fernau,
-Lars Zimmermann
-
-Telefon: +49 6150 184973-0
+Telefon: +49 173 35 32 385
 E-Mail: info@der-ki-auditor.de
-
-Registergericht: Amtsgericht Darmstadt
-Registernummer: HRB 7378
-
-Umsatzsteuer-Identifikationsnummer gemäß § 27a UStG: DE812710783
 
 ## Inhaltlich verantwortlich
 
@@ -28,12 +20,11 @@ Anschrift wie oben.
 
 ## Zum Produkt VoiceWall
 
-VoiceWall wird als Angebot der FERNAU Präzisionstechnik GmbH
-veröffentlicht (Lizenznehmerin der Marke "Der KI-Auditor"). Dieses
-Impressum ist inhaltlich deckungsgleich mit der maßgeblichen Quelle
-unter https://der-ki-auditor.de/impressum und wird in der App im Bereich
-"Beleg" unter "Über VoiceWall (Anbieterkennzeichnung)" vollständig lokal
-angezeigt; die App benötigt dafür keinen Internetzugriff.
+VoiceWall ist ein Angebot von Lars Zimmermann. "Der KI-Auditor" ist die
+Marke von Lars Zimmermann. Die Anbieterangaben stimmen mit dem Impressum
+unter https://der-ki-auditor.de/impressum überein und werden in der App im
+Bereich "Beleg" unter "Über VoiceWall (Anbieterkennzeichnung)" vollständig
+lokal angezeigt; die App benötigt dafür keinen Internetzugriff.
 
 Hinweise zur Nutzung der Software (Nutzungsrecht, Gewährleistungs- und
 Haftungsrahmen) stehen in der Datei `LICENSE` im Wurzelverzeichnis des
@@ -48,4 +39,4 @@ ersetzt; Verweise auf das aufgehobene Gesetz werden in diesem Projekt
 bewusst nicht verwendet und sind durch ein CI-Gate ausgeschlossen
 (`scripts/check-legal-references.mjs`).
 
-Stand: 03.07.2026
+Stand: 25.12.2026

@@ -83,9 +83,7 @@ test('Sprachumschalter in der Verwaltung wechselt live und persistiert', async (
     await expect(window.getByTestId('beleg-impressum-sprachhinweis')).toContainText(
       'provided in German',
     );
-    await expect(window.getByTestId('beleg-impressum')).toContainText(
-      'FERNAU Präzisionstechnik GmbH',
-    );
+    await expect(window.getByTestId('beleg-impressum')).toContainText('Lars Zimmermann');
 
     // Persistenz: config.json traegt uiSprache 'en'.
     await expect

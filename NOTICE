@@ -1,11 +1,11 @@
 VoiceWall
 Copyright (c) 2026 Lars Zimmermann
-Veröffentlicht als Angebot der FERNAU Präzisionstechnik GmbH, Darmstadt.
+Anbieter: Lars Zimmermann, Wardenburg.
 
 Dieses Produkt enthält beziehungsweise nutzt Software und Modelle von
 Drittanbietern. Die vollständige Liste mit Lizenztexten steht in
-THIRD_PARTY_LICENSES.md; maschinenlesbar in der je Release beiliegenden
-CycloneDX-SBOM (release/, Erzeugung mit `npm run sbom`).
+THIRD_PARTY_LICENSES.md; die maschinenlesbare CycloneDX-SBOM erzeugt
+`npm run sbom`.
 
 Attributionen (Pflicht-Hinweise):
 

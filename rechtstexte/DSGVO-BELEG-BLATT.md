@@ -9,9 +9,9 @@ Cloud-Dimension vollständig und liefert den Beleg dafür; es macht Sie
 nicht pauschal "DSGVO-fertig". Die Pflichten für Ihre eigenen Inhalte
 bleiben bei Ihnen (Abschnitt 5).
 
-Herausgeber: FERNAU Präzisionstechnik GmbH, Merianstraße 5a, 64291
-Darmstadt, info@der-ki-auditor.de (Anbieterangaben:
-`rechtstexte/IMPRESSUM.md`). Stand: 03.07.2026.
+Herausgeber: Lars Zimmermann, Hunoldstraße 141, 26203 Wardenburg,
+info@der-ki-auditor.de (Anbieterangaben: `rechtstexte/IMPRESSUM.md`).
+Stand: 25.12.2026.
 
 ## 1. Kein Auftragsverarbeiter, kein AVV nötig (Art. 28 DSGVO)
 
@@ -19,8 +19,8 @@ Ein Auftragsverarbeitungsvertrag ist abzuschließen, wenn ein Dritter
 personenbezogene Daten im Auftrag des Verantwortlichen verarbeitet
 (Art. 28 Abs. 1 und 3 DSGVO). Bei VoiceWall existiert dieser Dritte
 nicht: die gesamte Verarbeitung (Aufnahme, Spracherkennung, Speicherung)
-findet ausschließlich lokal auf Ihrem Rechner statt. Weder die FERNAU
-Präzisionstechnik GmbH noch ein sonstiger Anbieter erhält, speichert
+findet ausschließlich lokal auf Ihrem Rechner statt. Weder der
+Anbieter von VoiceWall noch ein sonstiger Dritter erhält, speichert
 oder verarbeitet Ihre Diktate. Es gibt keinen Server, kein Konto, keine
 Anmeldung. Sie bleiben alleiniger Verantwortlicher für Ihre eigene
 lokale Verarbeitung; ein AVV mit dem Software-Anbieter ist deshalb
@@ -33,7 +33,7 @@ Drittland: keine Standardvertragsklauseln, kein Angemessenheitsbeschluss,
 kein Transfer-Impact-Assessment. Einzige transparent gemachte Ausnahme
 außerhalb des Betriebs: der optionale, einmalige Modell-Download bei der
 Einrichtung (Abschnitt 4, Nachweis N1), bei dem der Server von Hugging
-Face technisch bedingt Ihre IP-Adresse sieht; es werden dabei keine
+Face (im Ausweichfall GitHub) technisch bedingt Ihre IP-Adresse sieht; es werden dabei keine
 Diktat- oder Personendaten übertragen, und bei der Vor-Ort-Installation
 entfällt der Download in der Regel ganz (Offline-Einspielung).
 
@@ -125,8 +125,8 @@ Zeilen in Ihrem Verzeichnis.
 | N2  | **Kein offener Netzwerk-Port:** Die App startet keinen Server; die interne Kommunikation läuft über Prozess-IPC.                                         | Portscan von einem zweiten Gerät im selben Netz (z. B. `nmap <IP-des-Rechners>`) zeigt keinen von VoiceWall geöffneten Port; lokal zeigt `lsof -i -a -p <VoiceWall-PID>` (macOS) bzw. der Ressourcenmonitor (Windows) keine lauschende Verbindung. Im Quellcode existiert kein `listen(`-Aufruf.                                                        |
 | N3  | **RAM-only-Audio:** Mikrofon-Audio wird nie auf die Festplatte geschrieben; nach der Erkennung wird der Puffer aktiv verworfen.                          | Ordnerinspektion während und nach einem Diktat: weder im Firmenordner noch in den Temp-Verzeichnissen entsteht eine Audiodatei. Ehrliche Fußnote in Abschnitt 5.                                                                                                                                                                                        |
 | N4  | **Content-Security-Policy:** Die Oberfläche verbietet per fest eingebauter CSP jede Verbindung zu fremden Adressen, selbst für hypothetischen Schadcode. | DevTools der App öffnen, im Reiter "Netzwerk" diktieren (N1); die CSP ist im Quellcode (`src/main`) einsehbar und enthält keine externe Origin.                                                                                                                                                                                                         |
-| N5  | **SBOM (Software-Stückliste):** Jede enthaltene Komponente ist maschinenlesbar dokumentiert (CycloneDX).                                                 | `npm run sbom` erzeugt die Stückliste selbst; je Release liegt sie unter `release/` bei. Abgleich mit `package-lock.json` (Integritäts-Hashes, `npm ci`).                                                                                                                                                                                               |
-| N6  | **Checksummen:** Die Whisper-Modelle und alle sechs nativen Plattform-Binaries sind per SHA-256 gepinnt; Abweichung bricht Installation und CI.          | `node scripts/verify-checksums.mjs` ausführen; Modell-Hashes stehen in `resources/model-manifest.json` und in der App im Bereich "Beleg" (mit `shasum -a 256 <Modelldatei>` gegenprüfbar). Je Release: `release/checksums-<version>.txt`.                                                                                                               |
+| N5  | **SBOM (Software-Stückliste):** Jede enthaltene Komponente ist maschinenlesbar dokumentiert (CycloneDX).                                                 | `npm run sbom` erzeugt die Stückliste aus dem Quellcode. Abgleich mit `package-lock.json` (Integritäts-Hashes, `npm ci`).                                                                                                                                                                                                                               |
+| N6  | **Checksummen:** Die Whisper-Modelle und alle sechs nativen Plattform-Binaries sind per SHA-256 gepinnt; Abweichung bricht Installation und CI.          | `node scripts/verify-checksums.mjs` ausführen; Modell-Hashes stehen in `resources/model-manifest.json` und in der App im Bereich "Beleg" (mit `shasum -a 256 <Modelldatei>` gegenprüfbar). Je Release: Die SHA-256-Prüfsumme des Mac-Pakets steht im signierten Manifest.                                                                               |
 
 ## 5. Ehrliche Restdimensionen (kein Overclaiming)
 

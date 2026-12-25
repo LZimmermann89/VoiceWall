@@ -202,11 +202,10 @@ test('Beleg-Ansicht zeigt die Anbieterkennzeichnung (Impressum, § 5 DDG) lokal 
     // Anbieterkennzeichnung wird vollstaendig LOKAL gerendert (kein Web-Zugriff).
     const impressum = window.getByTestId('beleg-impressum');
     await expect(impressum).toBeVisible();
-    await expect(impressum).toContainText('FERNAU Präzisionstechnik GmbH');
-    await expect(impressum).toContainText('Merianstraße 5a, 64291 Darmstadt');
+    await expect(impressum).toContainText('Lars Zimmermann');
+    await expect(impressum).toContainText('Hunoldstraße 141, 26203 Wardenburg');
     await expect(impressum).toContainText('info@der-ki-auditor.de');
-    await expect(impressum).toContainText('Amtsgericht Darmstadt, HRB 7378');
-    await expect(impressum).toContainText('DE812710783');
+    await expect(impressum).toContainText('+49 173 35 32 385');
     await expect(impressum).toContainText('§ 18 Abs. 2 MStV');
     await expect(impressum).toContainText('§ 5 DDG');
 

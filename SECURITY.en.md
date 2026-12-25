@@ -5,7 +5,7 @@
 ## Reporting vulnerabilities
 
 If you find a vulnerability in VoiceWall, please report it
-confidentially to the provider (FERNAU Präzisionstechnik GmbH, see
+confidentially to the provider (Lars Zimmermann, see
 `rechtstexte/IMPRESSUM.md`):
 
 - Email: info@der-ki-auditor.de

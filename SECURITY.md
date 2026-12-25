@@ -5,7 +5,7 @@
 ## Schwachstellen melden
 
 Wenn Sie eine Schwachstelle in VoiceWall finden, melden Sie diese bitte
-vertraulich an den Anbieter (FERNAU Präzisionstechnik GmbH, siehe
+vertraulich an den Anbieter (Lars Zimmermann, siehe
 `rechtstexte/IMPRESSUM.md`):
 
 - E-Mail: info@der-ki-auditor.de
