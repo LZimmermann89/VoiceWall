@@ -16,7 +16,9 @@ permissions:
 
 jobs:
   macos-arm64:
-    runs-on: macos-14
+    # Derselbe Runner wie im Job package-macos der ci.yml: Dort wird das Paket
+    # bei jedem Push gebaut und geprueft.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
