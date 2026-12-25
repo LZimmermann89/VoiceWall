@@ -756,6 +756,22 @@ export const de = {
       overlayUebergabeFehlgeschlagen: 'Übergabe gescheitert. Der Text ist noch da, bitte kopieren.',
       /** Stopp oder Abbruch, bevor das Mikrofon offen war (auch im Overlay). */
       nichtsAufgenommen: 'Abgebrochen. Es wurde nichts aufgenommen.',
+      /** Die Erkennung dauert nach dem Stopp länger (Overlay, höchstens drei Zeilen). */
+      overlayErkennungDauert:
+        'Die Erkennung läuft noch. Zum Abbrechen das Tastenkürzel erneut drücken.',
+      overlayErkennungAbgebrochen: 'Abgebrochen. Den erkannten Teil gibt es über Kopieren.',
+      overlayNichtsErkannt: 'Die Erkennung wurde nicht fertig. Bitte neu diktieren.',
+      /** Am Text fehlt etwas: Kurzfassung im Overlay, Langfassung im Hauptfenster. */
+      overlayUnvollstaendig: (endeFehlt: boolean): string =>
+        endeFehlt
+          ? 'Das Ende des Diktats fehlt. Bitte den Text prüfen.'
+          : 'Im Diktat fehlt ein Stück. Bitte den Text prüfen.',
+      unvollstaendig: (endeFehlt: boolean): string =>
+        `${
+          endeFehlt
+            ? 'Das Ende des Diktats fehlt: Die Erkennung ist stehen geblieben oder abgestürzt.'
+            : 'Im Diktat fehlt ein Stück: Ein Abschnitt ließ sich nicht erkennen.'
+        } Was erkannt wurde, steht unter "Diktat" und lässt sich dort kopieren. Bitte den Text prüfen und den fehlenden Teil neu diktieren.`,
       kopierenFehlgeschlagen: 'Kopieren fehlgeschlagen. Der Text steht im VoiceWall-Fenster.',
       notizHotkeyWieDiktat:
         'Diese Tastenkombination ist bereits der Diktat-Hotkey. Bitte für die Schnellnotiz eine andere wählen.',
@@ -1114,6 +1130,7 @@ export const de = {
     tray: {
       diktatStarten: 'Diktat starten',
       diktatStoppen: 'Diktat stoppen',
+      erkennungAbbrechen: 'Erkennung abbrechen',
       notizStarten: 'Schnellnotiz aufnehmen',
       fensterOeffnen: 'VoiceWall öffnen',
       beenden: 'VoiceWall beenden',

@@ -2,7 +2,7 @@
 
 # Testleitfaden für externe Tester
 
-Stand: 24.12.2026, Version 1.0.0-rc.3. Zielgruppe: technisch versierte
+Stand: 25.12.2026, Version 1.0.0-rc.3. Zielgruppe: technisch versierte
 Tester (Entwickler), die VoiceWall auf macOS oder Windows unabhängig
 prüfen. Danke fürs Testen: bitte ehrlich und gnadenlos, genau das
 brauchen wir.
@@ -11,7 +11,14 @@ brauchen wir.
 
 - **Weitersprechen nach einer Pause:** mehrere Sätze diktieren, nach
   jedem kurz innehalten und sofort weitersprechen, dazu einmal deutlich
-  länger als 25 Sekunden am Stück. Es darf kein Wort fehlen.
+  länger als 25 Sekunden am Stück. Es darf kein Wort fehlen und keines
+  doppelt sein.
+- **Langes Diktat auf einem langsamen Rechner:** zwei bis drei Minuten
+  diktieren, am besten ohne Grafikbeschleunigung oder unter Last. Nach
+  dem Stopp zeigt das Overlay, dass noch erkannt wird, und der ganze Text
+  kommt an. Beim zweiten Versuch das Warten mit dem Tastenkürzel
+  abbrechen: Es wird nichts eingefügt, der erkannte Teil lässt sich
+  kopieren, und das nächste Diktat enthält nichts vom vorigen.
 - **Zwischenablage:** vorher etwas kopieren, diktieren, rund zwei
   Sekunden warten und einfügen. Es muss wieder der alte Inhalt kommen.
   Danach dasselbe noch einmal, aber direkt nach dem Diktat selbst etwas

@@ -40,8 +40,14 @@ export const workerCommandSchema = z.discriminatedUnion('type', [
    * deterministisch auf das letzte Segment warten kann (Hotkey-Stop).
    */
   z.object({ type: z.literal('flush'), requestId: z.string().optional() }),
-  /** Akkumuliertes Segment ohne Transkription verwerfen. */
-  z.object({ type: z.literal('reset') }),
+  /**
+   * Neue Aufnahme beginnen: nicht abgeschlossenes Audio verwerfen. Schon
+   * angeforderte Abschluesse (flush) laufen davor noch zu Ende. Jeder Text
+   * traegt die Nummer der Aufnahme, in der er gesprochen wurde.
+   */
+  z.object({ type: z.literal('reset'), sitzung: z.number().int().nonnegative() }),
+  /** Alles Audio sofort verwerfen, auch das noch wartende (Abbruch). */
+  z.object({ type: z.literal('verwerfen') }),
   /**
    * Diktat-Kontext fuer alle folgenden Transkriptionen setzen (Stufe 1):
    * `language` ist die feste Diktatsprache der aktiven Firma
@@ -83,11 +89,17 @@ export const workerEventSchema = z.discriminatedUnion('type', [
     /** Dauer des verarbeiteten Audios in ms. */
     audioMs: z.number(),
     requestId: z.string().optional(),
+    /** Nummer der Aufnahme (fehlt bei Einmal-Transkriptionen). */
+    sitzung: z.number().int().optional(),
   }),
   /** VAD hat keine Sprache gefunden: bewusst kein Text (Anti-Halluzination). */
   z.object({ type: z.literal('silence'), requestId: z.string().optional() }),
   /** Antwort auf `flush` mit requestId: letztes Segment ist verarbeitet. */
   z.object({ type: z.literal('flush-done'), requestId: z.string() }),
+  /** Lebenszeichen, solange ein flush mit requestId offen ist und gerechnet wird. */
+  z.object({ type: z.literal('fortschritt') }),
+  /** Ein Stueck der Aufnahme liess sich nicht verschriften und fehlt im Text. */
+  z.object({ type: z.literal('verlust'), sitzung: z.number().int() }),
   z.object({
     type: z.literal('transcribe-error'),
     message: z.string(),

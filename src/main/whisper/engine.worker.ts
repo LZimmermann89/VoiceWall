@@ -13,6 +13,8 @@
  *   transcribeData geben.
  * - Stille erzeugt keinen Text (Anti-Halluzination).
  * - Nach jedem verarbeiteten Segment das Roh-PCM aktiv nullen.
+ * - Wartet der Main-Prozess auf den Abschluss, Lebenszeichen senden, solange
+ *   gerechnet wird (siehe fortschritt.ts).
  *
  * Codier-Regel: von Napi-Rueckgaben werden nur primitive Felder (Text-String)
  * ueber die Prozessgrenze geschickt, nie das ganze Objekt.
@@ -27,8 +29,17 @@ import {
 } from '@fugood/whisper.node';
 import { KATALOGE } from '../../shared/i18n';
 import type { DictationLanguage, UiLanguage } from '../../shared/schema';
+import { Fortschrittsmelder } from './fortschritt';
 import { workerCommandSchema, type WorkerCommand, type WorkerEvent } from './protocol';
-import { detectSpeech, transcribeSpeech, transcribeWithVadGate, type VadTuning } from './segmenter';
+import {
+  detectSpeech,
+  feinesTuning,
+  transcribeSpeech,
+  transcribeWithVadGate,
+  transcribeWoerter,
+  type TranscriptionContext,
+  type VadTuning,
+} from './segmenter';
 import { Sprachpuffer } from './sprachpuffer';
 
 // Electron stellt im utilityProcess `process.parentPort` bereit. Minimal und
@@ -72,26 +83,56 @@ let uiLanguage: UiLanguage = 'de';
 /** Serialisiert die Verarbeitung, damit Segmente nicht ueberlappen. */
 let processing: Promise<void> = Promise.resolve();
 
-/** Verarbeitet ein vollstaendiges Segment (VAD-Schleuse + Transkription). */
+/** Nummer der Aufnahme, deren Audio gerade verarbeitet wird. */
+let sitzung = 0;
+
+const fortschritt = new Fortschrittsmelder(
+  () => {
+    const { user, system } = process.cpuUsage();
+    return (user + system) / 1000;
+  },
+  () => {
+    send({ type: 'fortschritt' });
+  },
+);
+
+/** Aktueller Diktat-Kontext fuer den naechsten transcribeData-Aufruf. */
+function kontext(): TranscriptionContext {
+  return {
+    language: dictationLanguage,
+    ...(initialPrompt === null ? {} : { prompt: initialPrompt }),
+  };
+}
+
+/**
+ * Verarbeitet ein vollstaendiges Segment (VAD-Schleuse + Transkription), mit
+ * `requestId` als Einmal-Transkription, sonst als Rest der laufenden Aufnahme.
+ */
 async function processSegment(
   active: EngineState,
   pcm: ArrayBuffer,
   requestId?: string,
+  bereinige: (text: string) => string = (text) => text,
 ): Promise<void> {
-  const outcome = await transcribeWithVadGate(active.whisper, active.vad, pcm, active.tuning, {
-    language: dictationLanguage,
-    ...(initialPrompt === null ? {} : { prompt: initialPrompt }),
-  });
-  if (!outcome.hadSpeech) {
+  const outcome = await transcribeWithVadGate(
+    active.whisper,
+    active.vad,
+    pcm,
+    active.tuning,
+    kontext(),
+  );
+  const text = bereinige(outcome.text);
+  // Eine Einmal-Transkription beantwortet ihre Anfrage auch mit leerem Text.
+  if (!outcome.hadSpeech || (requestId === undefined && text.length === 0)) {
     send(requestId === undefined ? { type: 'silence' } : { type: 'silence', requestId });
     return;
   }
   send({
     type: 'transcript',
-    text: outcome.text,
+    text,
     durationMs: outcome.durationMs,
     audioMs: outcome.audioMs,
-    ...(requestId === undefined ? {} : { requestId }),
+    ...(requestId === undefined ? { sitzung } : { requestId }),
   });
 }
 
@@ -103,19 +144,17 @@ function createSprachpuffer(
 ): Sprachpuffer {
   return new Sprachpuffer(enqueue, {
     tuning,
-    detectSpeech: (pcm) => detectSpeech(vad, pcm, tuning),
-    // Ueber dieselbe gemeinsame Funktion wie die VAD-Schleuse: EIN
-    // transcribeData-Aufruf im ganzen Code, eine Optionskonstruktion.
-    transcribe: (pcm) =>
-      transcribeSpeech(whisper, pcm, {
-        language: dictationLanguage,
-        ...(initialPrompt === null ? {} : { prompt: initialPrompt }),
-      }),
+    detectSpeech: (pcm, fein) => detectSpeech(vad, pcm, fein ? feinesTuning(tuning) : tuning),
+    transcribe: (pcm) => transcribeSpeech(whisper, pcm, kontext()),
+    transcribeWoerter: (pcm) => transcribeWoerter(whisper, pcm, kontext()),
     onTranscript: (transcript) => {
-      send({ type: 'transcript', ...transcript });
+      send({ type: 'transcript', ...transcript, sitzung });
     },
     onSilence: () => {
       send({ type: 'silence' });
+    },
+    onVerlust: () => {
+      send({ type: 'verlust', sitzung });
     },
   });
 }
@@ -143,7 +182,9 @@ async function handleInit(command: Extract<WorkerCommand, { type: 'init' }>): Pr
     const vad = await initWhisperVad({
       filePath: command.sileroModelPath,
       useGpu: false,
-      nThreads: 4,
+      // Das Modell ist winzig: Mehrere Faeden verbringen die Zeit mit Warten
+      // aufeinander und bremsen auf einem ausgelasteten Rechner alles aus.
+      nThreads: 1,
     });
     const tuning: VadTuning = {
       threshold: command.vadThreshold,
@@ -180,12 +221,16 @@ function handleCommand(command: WorkerCommand): void {
         }
         return;
       }
+      if (requestId !== undefined) {
+        fortschritt.beginne();
+      }
       active.puffer.flush(
-        (pcm) => processSegment(active, pcm),
+        (pcm, bereinige) => processSegment(active, pcm, undefined, bereinige),
         () => {
           // Nach der Segmentverarbeitung melden: alle Transkript-/Silence-
           // Events des Flushs sind zu diesem Zeitpunkt bereits gesendet.
           if (requestId !== undefined) {
+            fortschritt.beende();
             send({ type: 'flush-done', requestId });
           }
         },
@@ -194,6 +239,13 @@ function handleCommand(command: WorkerCommand): void {
     }
     case 'reset':
       state?.puffer.reset();
+      enqueue(() => {
+        sitzung = command.sitzung;
+        return Promise.resolve();
+      });
+      return;
+    case 'verwerfen':
+      state?.puffer.verwerfen();
       return;
     case 'set-context':
       // In der Verarbeitungskette setzen, damit ein laufendes Segment noch
@@ -222,11 +274,11 @@ function handleCommand(command: WorkerCommand): void {
       return;
     }
     case 'shutdown':
+      state?.puffer.verwerfen();
       enqueue(async () => {
         if (state !== null) {
           await state.whisper.release();
           await state.vad.release();
-          state.puffer.leeren();
           state = null;
         }
         setTimeout(() => process.exit(0), 50);

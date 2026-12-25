@@ -13,13 +13,17 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
   TCC-Rebuild-Test, Windows-Setup-Trockenlauf, Schwachhardware-Latenz,
   echter Download-Pfad, SmartScreen/AV-Verhalten, On-Site-Trockenlauf).
 
-## [1.0.0-rc.3] - 2026-12-24
+## [1.0.0-rc.3] - 2026-12-25
 
 Dritter Release-Kandidat. Das Wichtigste in Kürze:
 
 - **Weitersprechen nach einer Pause kostet keine Wörter mehr.** In
   1.0.0-rc.2 konnte Ton verschwinden, der während der laufenden
   Verschriftung eintraf. Wer 1.0.0-rc.2 nutzt, sollte umsteigen.
+- **Lange Diktate kommen vollständig an:** VoiceWall wartet nach dem
+  Stopp, bis alles erkannt ist, auch auf langsamen Rechnern. Rede ohne
+  Pause wird nach 25 Sekunden zwischen zwei Wörtern geteilt statt mitten
+  im Wort.
 - **Drei neue Wege zum Text:** die Zielanwendung ansagen („Schicke das
   an Word"), eine Mail diktieren und die Schnellnotiz, die nur
   gespeichert wird. Ab Werk sind sie aus beziehungsweise ohne Kürzel.
@@ -190,6 +194,15 @@ und Einstellungen bleiben erhalten.
 
 ### Changed
 
+- **Anbieter ist Lars Zimmermann persönlich.** Die
+  Anbieterkennzeichnung in der App, das Impressum, die
+  Datenschutzerklärung und das DSGVO-Beleg-Blatt nennen die neuen
+  Angaben. Kontakt bleibt info@der-ki-auditor.de.
+
+- Die Datenschutzerklärung nennt jetzt auch GitHub als Ersatzquelle für
+  den einmaligen Modell-Download. Das Beleg-Blatt verweist nur noch auf
+  Nachweise, die im Quellcode oder am Release liegen.
+
 - **Mindestfassungen der Betriebssysteme:** macOS 13 (Ventura) oder
   neuer, vorgegeben durch die neue Electron-Fassung; bisher genügte
   macOS 12. Unter Windows bleibt es bei Windows 10 oder neuer. README und
@@ -271,6 +284,33 @@ und Einstellungen bleiben erhalten.
   gilt beim Beenden und beim Abbrechen einer Aufnahme. Der Ablauf liegt in
   einem eigenen Baustein und ist ohne Modell sowie mit dem echten Modell
   getestet.
+
+- Auf langsamen Rechnern fehlte das Ende langer Diktate: VoiceWall
+  wartete nach dem Stopp höchstens 30 Sekunden auf die Erkennung und
+  übergab dann, was bis dahin fertig war, ohne Hinweis. Der Rest ging
+  verloren oder landete im nächsten Diktat.
+  - Gewartet wird jetzt, solange die Erkennung rechnet. Dauert es länger
+    als fünf Sekunden, zeigt das Overlay es an. Das Tastenkürzel oder
+    „Erkennung abbrechen“ im Symbolmenü beendet dann das Warten; was
+    schon erkannt ist, lässt sich kopieren.
+  - Stürzt die Erkennung ab oder steht sie zwei Minuten lang still, wird
+    der erkannte Teil übergeben. Overlay und Hauptfenster melden, dass
+    das Ende fehlt oder unterwegs ein Stück verloren ging.
+  - Jeder Text gehört fest zu der Aufnahme, in der er gesprochen wurde.
+    Ein verspäteter Rest kann nicht mehr in ein anderes Diktat geraten.
+  - Sprachpausen werden deutlich sparsamer gesucht: in einem Faden statt
+    in mehreren, und bei Rückstand nicht mehr nach jeder Zehntelsekunde
+    Ton.
+
+- Rede ohne Pause wurde nach 25 Sekunden mitten im Wort geteilt. Das Wort
+  kam dann falsch, doppelt oder gar nicht an. Geteilt wird jetzt in einer
+  kurzen Sprechpause. Gibt es keine, endet der Abschnitt nach einem
+  vollständig erkannten Wort, und der nächste liest die Sekunde davor noch
+  einmal; was dadurch doppelt wäre, entfällt.
+
+- Begann ein Diktat nach langer Stille, konnte der Anfang des ersten
+  Wortes fehlen, und der Tonpuffer wuchs unter Umständen über die
+  Höchstlänge hinaus.
 
 - Sauberere Tonaufbereitung: Bevor die Aufnahme auf die 16 Kilohertz der
   Spracherkennung umgerechnet wird, entfernt ein Tiefpass die hohen

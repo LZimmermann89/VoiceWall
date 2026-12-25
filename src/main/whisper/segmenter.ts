@@ -8,6 +8,7 @@
  * der Silero-VAD Sprache erkennt. Stille/Geraeusch liefert bewusst keinen Text.
  */
 import type {
+  TranscribeResult,
   VadOptions,
   VadSegment,
   WhisperContext,
@@ -15,6 +16,7 @@ import type {
 } from '@fugood/whisper.node';
 import { TARGET_SAMPLE_RATE } from '../../shared/pcm';
 import type { DictationLanguage } from '../../shared/schema';
+import type { Wort } from './naht';
 
 /**
  * Kontext einer Transkription: Diktatsprache (fest uebergeben,
@@ -46,12 +48,24 @@ export interface SegmentOutcome {
   readonly audioMs: number;
 }
 
+/** Polster, das der VAD vor und hinter jeden Sprachabschnitt legt. */
+export const VAD_RAND_MS = 30;
+
+/**
+ * Feine Erkennung fuer den Schnitt bei Hoechstlaenge (siehe schnitt.ts): auch
+ * kurze Pausen, und kurze Woerter gelten als Sprache statt als Teil der Pause.
+ */
+export function feinesTuning(tuning: VadTuning): VadTuning {
+  return { ...tuning, minSpeechDurationMs: 32, minSilenceDurationMs: 100 };
+}
+
 function toVadOptions(tuning: VadTuning): VadOptions {
   return {
     threshold: tuning.threshold,
     minSpeechDurationMs: tuning.minSpeechDurationMs,
     minSilenceDurationMs: tuning.minSilenceDurationMs,
     maxSpeechDurationS: tuning.maxSpeechDurationS,
+    speechPadMs: VAD_RAND_MS,
   };
 }
 
@@ -66,10 +80,11 @@ export async function detectSpeech(
 
 /**
  * Transkribiert einen bereits als Sprache erkannten PCM-Bereich. Diese Funktion
- * ist die EINZIGE Stelle im Code, die transcribeData aufruft: sowohl die
- * VAD-Schleuse (transcribeWithVadGate) als auch der kontinuierliche Worker-Pfad
- * gehen hier durch. So gibt es nur eine Optionskonstruktion und keine zwei
- * Pfade, die auseinanderlaufen koennen.
+ * ist die EINZIGE Stelle im Code, die transcribeData aufruft: die VAD-Schleuse
+ * (transcribeWithVadGate) und beide Wege des kontinuierlichen Workers gehen
+ * hier durch. So gibt es nur eine Optionskonstruktion und keine Pfade, die
+ * auseinanderlaufen koennen. `mitZeiten` liefert zusaetzlich Zeiten je Token,
+ * am Text aendert das nichts.
  *
  * Der Puffer wird bewusst NICHT auf den Sprachbereich zugeschnitten. Ein
  * VAD-basierter Zuschnitt der Rand-Stille wurde gemessen (WER-Messstand,
@@ -78,22 +93,72 @@ export async function detectSpeech(
  * ein Zuschnitt riskiert nur Wortraender. Deshalb geht der volle Puffer an das
  * Modell.
  */
-export async function transcribeSpeech(
+async function transkribiere(
   whisper: WhisperContext,
   pcm: ArrayBuffer,
-  context?: TranscriptionContext,
-): Promise<{ text: string; durationMs: number }> {
+  context: TranscriptionContext | undefined,
+  mitZeiten: boolean,
+): Promise<{ ergebnis: TranscribeResult; durationMs: number }> {
   const prompt = context?.prompt;
   const started = Date.now();
   const { promise } = whisper.transcribeData(pcm, {
     language: context?.language ?? 'de',
     temperature: 0,
     ...(prompt === undefined || prompt.length === 0 ? {} : { prompt }),
+    ...(mitZeiten ? { tokenTimestamps: true, maxLen: 1 } : {}),
   });
-  const result = await promise;
-  const durationMs = Date.now() - started;
+  const ergebnis = await promise;
+  return { ergebnis, durationMs: Date.now() - started };
+}
+
+/** Text eines bereits als Sprache erkannten PCM-Bereichs. */
+export async function transcribeSpeech(
+  whisper: WhisperContext,
+  pcm: ArrayBuffer,
+  context?: TranscriptionContext,
+): Promise<{ text: string; durationMs: number }> {
+  const { ergebnis, durationMs } = await transkribiere(whisper, pcm, context, false);
   // Nur den primitiven Text uebernehmen, nie das Napi-Ergebnisobjekt.
-  return { text: result.result.trim(), durationMs };
+  return { text: ergebnis.result.trim(), durationMs };
+}
+
+/** Wie transcribeSpeech, liefert den Text aber wortweise mit Zeiten. */
+export async function transcribeWoerter(
+  whisper: WhisperContext,
+  pcm: ArrayBuffer,
+  context?: TranscriptionContext,
+): Promise<{ woerter: Wort[]; durationMs: number }> {
+  const { ergebnis, durationMs } = await transkribiere(whisper, pcm, context, true);
+  return { woerter: alsWoerter(ergebnis), durationMs };
+}
+
+/** Setzt die Token (t0/t1 in Millisekunden) zu Woertern zusammen. */
+export function alsWoerter({
+  result,
+  segments,
+}: Pick<TranscribeResult, 'result' | 'segments'>): Wort[] {
+  const woerter: Wort[] = [];
+  for (const { text, t0, t1 } of segments) {
+    const letztes = woerter.at(-1);
+    if (text.trim() === '') {
+      continue;
+    }
+    if (letztes === undefined || /^\s/.test(text)) {
+      woerter.push({ text: text.trim(), beginn: t0 / 1000, ende: t1 / 1000 });
+    } else {
+      woerter[woerter.length - 1] = {
+        text: letztes.text + text.trim(),
+        beginn: letztes.beginn,
+        ende: t1 / 1000,
+      };
+    }
+  }
+  // Ein seltenes Zeichen kann ueber zwei Token verteilt sein und ist dann in
+  // beiden unlesbar. Der Gesamttext ist immer heil.
+  const heil = result.trim().split(/\s+/);
+  return heil.length === woerter.length
+    ? woerter.map((wort, index) => ({ ...wort, text: heil[index] ?? wort.text }))
+    : woerter;
 }
 
 /**
@@ -120,30 +185,4 @@ export async function transcribeWithVadGate(
   }
   const { text, durationMs } = await transcribeSpeech(whisper, pcm, context);
   return { speechSegments, hadSpeech: true, text, durationMs, audioMs };
-}
-
-/**
- * Entscheidet im kontinuierlichen Modus, ob der akkumulierte Bereich ein
- * abgeschlossenes Sprachsegment enthaelt (Sprache gefolgt von genuegend
- * Stille) oder ob die Maximallaenge ein Schneiden erzwingt.
- */
-export function isEndpointReached(
-  totalDurationSec: number,
-  speechSegments: readonly VadSegment[],
-  tuning: VadTuning,
-): { endpoint: boolean; enoughSpeech: boolean } {
-  if (speechSegments.length === 0) {
-    return { endpoint: false, enoughSpeech: false };
-  }
-  let lastEndSec = 0;
-  let speechSec = 0;
-  for (const segment of speechSegments) {
-    lastEndSec = Math.max(lastEndSec, segment.t1 / 100);
-    speechSec += (segment.t1 - segment.t0) / 100;
-  }
-  const trailingSilenceMs = (totalDurationSec - lastEndSec) * 1000;
-  const forceByMaxLength = totalDurationSec >= tuning.maxSpeechDurationS;
-  const endpoint = trailingSilenceMs >= tuning.minSilenceDurationMs || forceByMaxLength;
-  const enoughSpeech = speechSec * 1000 >= tuning.minSpeechDurationMs;
-  return { endpoint, enoughSpeech };
 }

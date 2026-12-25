@@ -16,7 +16,11 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultGlobalConfig } from '../../src/shared/config';
 import type { OverlayStatePayload } from '../../src/shared/types';
-import type { DictationOrchestrator, FlowStatus } from '../../src/main/stt/orchestrator';
+import type {
+  DictationOrchestrator,
+  DiktatAbschluss,
+  FlowStatus,
+} from '../../src/main/stt/orchestrator';
 import type { Logger } from '../../src/main/log/logger';
 import { EREIGNIS, setzeAttrappeZurueck, zustand } from './electron-attrappe';
 
@@ -70,7 +74,7 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
   let logger: Logger;
   let orchestrator: {
     startDictation: ReturnType<typeof vi.fn<() => Promise<{ ok: boolean; message?: string }>>>;
-    stopDictationAndFlush: ReturnType<typeof vi.fn<() => Promise<void>>>;
+    stopDictationAndFlush: ReturnType<typeof vi.fn<() => Promise<DiktatAbschluss>>>;
     reportFlowError: ReturnType<typeof vi.fn<(meldung: string) => void>>;
   };
   let controller: InstanceType<typeof DictationFlowController>;
@@ -125,7 +129,7 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
     let empfaenger: ((text: string, audioMs: number) => void) | null = null;
     orchestrator = {
       startDictation: vi.fn(() => Promise.resolve({ ok: true })),
-      stopDictationAndFlush: vi.fn(() => Promise.resolve()),
+      stopDictationAndFlush: vi.fn(() => Promise.resolve<DiktatAbschluss>('vollstaendig')),
       reportFlowError: vi.fn(),
     };
     controller = new DictationFlowController({
@@ -269,7 +273,7 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
     echt.setFlowStatusProvider(() => {
       throw new Error('Status nicht lesbar');
     });
-    await expect(echt.stopDictationAndFlush()).resolves.toBeUndefined();
+    await expect(echt.stopDictationAndFlush()).resolves.toBe('ende-fehlt');
     await expect(echt.abortDictation()).resolves.toBeUndefined();
     expect(protokoll.join('\n')).toContain('Statusmeldung fehlgeschlagen');
   });

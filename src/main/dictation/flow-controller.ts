@@ -70,7 +70,12 @@ import {
   openAccessibilitySettings,
   requestAccessibilityGrant,
 } from '../permission/accessibility';
-import { toArrayBuffer, type DictationOrchestrator, type FlowStatus } from '../stt/orchestrator';
+import {
+  toArrayBuffer,
+  type DictationOrchestrator,
+  type DiktatAbschluss,
+  type FlowStatus,
+} from '../stt/orchestrator';
 import { createTrayController, type TrayController } from '../tray/tray';
 
 export interface FlowControllerDeps {
@@ -103,6 +108,12 @@ interface ZielZustellung {
 const OVERLAY_DONE_VISIBLE_MS = 4000;
 /** Sichtbarkeitsdauer des Overlays nach Fehlern (mehr Lesezeit). */
 const OVERLAY_ERROR_VISIBLE_MS = 10_000;
+/**
+ * Dauert die Erkennung nach dem Stopp laenger, sagt das Overlay es und der
+ * naechste Druck bricht ab. Davor ist er wirkungslos: Ein versehentlicher
+ * Doppeldruck beim Stoppen darf kein Diktat kosten.
+ */
+const ERKENNUNG_DAUERT_MS = 5000;
 
 export class DictationFlowController {
   private state: DictationFlowState = 'idle';
@@ -121,6 +132,10 @@ export class DictationFlowController {
    * Zustand, Tray und Overlay nicht mehr an.
    */
   private ablauf = 0;
+  /** Stand von `ablauf`, dessen Erkennung der Nutzer jetzt abbrechen kann. */
+  private abbrechbarerAblauf: number | null = null;
+  /** Wie vollstaendig die Sitzung verschriftet wurde. */
+  private sessionAbschluss: DiktatAbschluss = 'vollstaendig';
   private lastTranscript: string | null = null;
   private sessionSegments: string[] = [];
   /** Summierte Audiolaenge der Sitzung (fuer `dauer_sekunden`). */
@@ -218,7 +233,32 @@ export class DictationFlowController {
       );
       return;
     }
+    if (this.state === 'transcribing' && this.abbrechbarerAblauf === this.ablauf) {
+      this.brichErkennungAb();
+      return;
+    }
     this.dispatch('toggle');
+  }
+
+  /**
+   * Der Nutzer will nicht laenger auf die Erkennung warten. Eingefuegt oder
+   * gespeichert wird nichts, der schon erkannte Teil bleibt aber kopierbar.
+   */
+  private brichErkennungAb(): void {
+    const roh = joinTranscriptSegments(this.sessionSegments);
+    const audioMs = this.sessionAudioMs;
+    this.deps.logger.info('Erkennung vom Nutzer abgebrochen.');
+    this.dispatch('cancel');
+    void this.deps.orchestrator.ersetzeEngine();
+    if (roh.length === 0) {
+      this.zeigeNichtsErkannt();
+      return;
+    }
+    this.merkeDiktat(roh, audioMs, []);
+    this.showOverlay(
+      { kind: 'error', message: texte().flow.overlayErkennungAbgebrochen },
+      OVERLAY_ERROR_VISIBLE_MS,
+    );
   }
 
   /**
@@ -255,6 +295,8 @@ export class DictationFlowController {
     globalShortcut.unregisterAll();
     this.hotkeyRegistered = false;
     this.notizHotkeyRegistered = false;
+    // Wer gerade auf die Engine wartet, fuegt nach dem Beenden nichts mehr ein.
+    this.ablauf += 1;
     this.clearOverlayHideTimer();
     if (this.overlay !== null && !this.overlay.isDestroyed()) {
       this.overlay.destroy();
@@ -324,34 +366,50 @@ export class DictationFlowController {
       this.deps.orchestrator.notifyStatusChanged();
       return;
     }
-    this.tray?.setRecording(true);
+    this.tray?.setZustand('aufnahme');
     this.showOverlay({ kind: 'recording', message: null }, null);
   }
 
   private async stopAndFlush(): Promise<void> {
-    this.tray?.setRecording(false);
+    this.tray?.setZustand('ruhe');
     this.showOverlay({ kind: 'transcribing', message: null }, null);
     this.ablauf += 1;
     const ablauf = this.ablauf;
+    const hinweis = setTimeout(() => {
+      if (ablauf === this.ablauf) {
+        this.abbrechbarerAblauf = ablauf;
+        this.tray?.setZustand('erkennung');
+        this.showOverlay(
+          { kind: 'transcribing', message: texte().flow.overlayErkennungDauert },
+          null,
+        );
+      }
+    }, ERKENNUNG_DAUERT_MS);
+    let abschluss: DiktatAbschluss;
     try {
-      await this.deps.orchestrator.stopDictationAndFlush();
+      abschluss = await this.deps.orchestrator.stopDictationAndFlush();
     } catch (error) {
-      // Wie beim Flush-Timeout: mit dem bis dahin eingegangenen Text weiter.
+      // Mit dem bis dahin eingegangenen Text weiter.
       this.deps.logger.error(
         `Abschluss der Aufnahme fehlgeschlagen: ${describeErrorWithoutMessage(error)}`,
       );
+      abschluss = 'ende-fehlt';
+    } finally {
+      clearTimeout(hinweis);
     }
     if (ablauf !== this.ablauf) {
       // Abgebrochen; ein inzwischen neu gestartetes Diktat nicht mit abschliessen.
       return;
     }
+    this.tray?.setZustand('ruhe');
+    this.sessionAbschluss = abschluss;
     // In jedem Fall weiter, sonst bliebe der Hotkey bis zum Neustart wirkungslos.
     this.dispatch('flush-complete');
   }
 
   private async abortRecording(): Promise<void> {
     this.ablauf += 1;
-    this.tray?.setRecording(false);
+    this.tray?.setZustand('ruhe');
     this.sessionSegments = [];
     this.sessionAudioMs = 0;
     // Der Notizmodus gilt nur fuer die abgebrochene Sitzung.
@@ -370,11 +428,15 @@ export class DictationFlowController {
     const roh = joinTranscriptSegments(this.sessionSegments);
     const audioMs = this.sessionAudioMs;
     const alsNotiz = this.notizSession;
+    const abschluss = this.sessionAbschluss;
     this.sessionSegments = [];
     this.sessionAudioMs = 0;
     this.notizSession = false;
     try {
       await this.uebergebeText(roh, audioMs, alsNotiz);
+      if (abschluss !== 'vollstaendig') {
+        this.meldeUnvollstaendig(abschluss === 'ende-fehlt', roh.length > 0);
+      }
     } catch (error) {
       this.deps.logger.error(`Textübergabe fehlgeschlagen: ${describeErrorWithoutMessage(error)}`);
       this.deps.orchestrator.reportFlowError(texte().flow.uebergabeFehlgeschlagen);
@@ -385,6 +447,31 @@ export class DictationFlowController {
     } finally {
       this.dispatch('delivery-complete');
     }
+  }
+
+  /**
+   * Sagt nach der Uebergabe, dass am Text etwas fehlt. Die Meldung loest die
+   * der Uebergabe im Overlay ab und gilt deshalb auch, wenn das Einfuegen nicht
+   * ging: Der erkannte Teil ist ueber den Kopieren-Knopf da.
+   */
+  private meldeUnvollstaendig(endeFehlt: boolean, mitText: boolean): void {
+    this.deps.orchestrator.reportFlowError(texte().flow.unvollstaendig(endeFehlt));
+    if (mitText) {
+      this.showOverlay(
+        { kind: 'error', message: texte().flow.overlayUnvollstaendig(endeFehlt) },
+        OVERLAY_ERROR_VISIBLE_MS,
+      );
+    } else {
+      this.zeigeNichtsErkannt();
+    }
+  }
+
+  /** Die Erkennung endete vor dem ersten Text; "keine Sprache" waere falsch. */
+  private zeigeNichtsErkannt(): void {
+    this.showOverlay(
+      { kind: 'no-speech', message: texte().flow.overlayNichtsErkannt },
+      OVERLAY_ERROR_VISIBLE_MS,
+    );
   }
 
   /** Aufbereitung und Uebergabe des Sitzungstextes (Diktat oder Notiz). */

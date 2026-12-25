@@ -2,7 +2,7 @@
 
 # Test guide for external testers
 
-As of: 2026-12-24, version 1.0.0-rc.3. Audience: technically
+As of: 2026-12-25, version 1.0.0-rc.3. Audience: technically
 experienced testers (developers) who examine VoiceWall independently
 on macOS or Windows. Thank you for testing: please be honest and
 merciless, that is exactly what we need.
@@ -11,7 +11,14 @@ merciless, that is exactly what we need.
 
 - **Continuing after a pause:** dictate several sentences, pause briefly
   after each one and carry on immediately, and once speak for clearly
-  longer than 25 seconds without a break. No word may be missing.
+  longer than 25 seconds without a break. No word may be missing or
+  appear twice.
+- **Long dictation on a slow computer:** dictate for two to three
+  minutes, ideally without graphics acceleration or under load. After
+  you stop, the overlay shows that transcription is still running, and
+  the complete text arrives. On a second attempt, cancel the wait with
+  the shortcut: nothing is inserted, the recognised part can be copied,
+  and the next dictation contains nothing of the previous one.
 - **Clipboard:** copy something first, dictate, wait about two seconds
   and paste. The previous content has to come back. Then repeat it, but
   copy something yourself right after the dictation: that copy has to

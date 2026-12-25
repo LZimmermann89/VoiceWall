@@ -111,8 +111,17 @@ const DEFAULT_FLOW_STATUS: FlowStatus = {
   uiLanguage: 'de',
 };
 
-/** Timeout fuer das Warten auf das letzte Segment beim Hotkey-Stop. */
-const FLUSH_TIMEOUT_MS = 30_000;
+/**
+ * So lange darf die Engine beim Abschluss ohne jedes Lebenszeichen sein, bis
+ * sie als haengend gilt. Solange sie rechnet, wird unbegrenzt gewartet.
+ */
+const STILLSTAND_MS = 120_000;
+
+/**
+ * Ausgang eines Diktats: vollstaendig verschriftet, das Ende fehlt oder
+ * unterwegs ging ein Stueck verloren (z. B. Engine-Absturz bei der Aufnahme).
+ */
+export type DiktatAbschluss = 'vollstaendig' | 'ende-fehlt' | 'stueck-fehlt';
 
 /**
  * Fehler-DETAILS des Capture-Fensters: nur begrenzte Strings. Das
@@ -154,6 +163,14 @@ export class DictationOrchestrator {
   private engineLanguage: DictationLanguage | null = null;
   /** Statusmeldung der Engine in der UI-Sprache (z. B. Modellwechsel). */
   private engineHinweis: string | null = null;
+
+  /** Nummer der juengsten Aufnahme (Diktat oder Testaufnahme). */
+  private sitzung = 0;
+  /**
+   * Aufnahme des laufenden Diktats. Nur ihre Texte gehen an den FlowController;
+   * was von einer frueheren Aufnahme verspaetet eintrifft, gehoert nicht dazu.
+   */
+  private diktat: { readonly sitzung: number; lueckenhaft: boolean } | null = null;
 
   private engine: WhisperEngineManager | null = null;
   /** Reiht Start, Tausch und Entladen der Engine hintereinander ein. */
@@ -210,7 +227,9 @@ export class DictationOrchestrator {
       }
       return this.guarded(() => this.prepareModels(parsed.data));
     });
-    ipcMain.handle(IpcChannel.StartDictation, () => this.guarded(() => this.startDictation()));
+    ipcMain.handle(IpcChannel.StartDictation, () =>
+      this.guarded(() => this.startDictation('testaufnahme')),
+    );
     ipcMain.handle(IpcChannel.StopDictation, () => this.guarded(() => this.stopDictation()));
 
     // Modelle-Reiter: Detailstatus, Einzel-Download, kontrolliertes
@@ -668,10 +687,19 @@ export class DictationOrchestrator {
     if (this.engine === null) {
       return;
     }
+    // Was die Engine noch nicht verschriftet hat, geht mit ihr verloren.
+    this.meldeVerlust(null);
     await this.engine.shutdown();
     this.engine = null;
     this.engineReady = false;
     this.engineLanguage = null;
+  }
+
+  /** Vermerkt, dass im laufenden Diktat ein Stueck fehlen wird. */
+  private meldeVerlust(sitzung: number | null): void {
+    if (this.diktat !== null && (sitzung === null || sitzung === this.diktat.sitzung)) {
+      this.diktat.lueckenhaft = true;
+    }
   }
 
   private ensureEngine(
@@ -738,7 +766,12 @@ export class DictationOrchestrator {
             audioMs: event.audioMs,
           });
           // Der FlowController sammelt Segmente des Hotkey-Diktats.
-          this.transcriptListener?.(event.text, event.audioMs);
+          if (this.diktat !== null && event.sitzung === this.diktat.sitzung) {
+            this.transcriptListener?.(event.text, event.audioMs);
+          }
+        },
+        onVerlust: (sitzung) => {
+          this.meldeVerlust(sitzung);
         },
         onSilence: () => {
           this.deps.logger.debug('VAD: Stille, kein Text erzeugt.');
@@ -751,6 +784,8 @@ export class DictationOrchestrator {
       this.deps.logger,
     );
 
+    // Wird die Engine waehrend einer Aufnahme ersetzt, setzt sie diese fort.
+    this.engine.beginneSitzung(this.sitzung);
     const start = await this.engine.start();
     if (!start.ok) {
       this.engineReady = false;
@@ -788,7 +823,9 @@ export class DictationOrchestrator {
    * Engine und das Aufnahmefenster geladen sind, koennen Sekunden vergehen.
    * Kommt in dieser Zeit ein Stopp oder Abbruch, bleibt das Mikrofon zu.
    */
-  async startDictation(): Promise<{ ok: true } | { ok: false; message: string }> {
+  async startDictation(
+    zweck: 'diktat' | 'testaufnahme' = 'diktat',
+  ): Promise<{ ok: true } | { ok: false; message: string }> {
     if (!this.consentGranted) {
       return { ok: false, message: texte().stt.einwilligungZuerst };
     }
@@ -812,7 +849,15 @@ export class DictationOrchestrator {
       return engineOk;
     }
     this.engine?.setContext(context);
-    this.engine?.reset();
+    // Eine Testaufnahme, die zu einem laufenden Diktat hinzukommt, hoert dessen
+    // Aufnahme mit und nimmt ihm nichts weg.
+    if (zweck === 'diktat' || !this.dictationActive) {
+      this.sitzung += 1;
+      this.engine?.beginneSitzung(this.sitzung);
+    }
+    if (zweck === 'diktat') {
+      this.diktat = { sitzung: this.sitzung, lueckenhaft: false };
+    }
     this.lastError = null;
 
     const window = this.ensureCaptureWindow();
@@ -853,23 +898,46 @@ export class DictationOrchestrator {
   }
 
   /**
-   * Hotkey-Stop: Aufnahme beenden und deterministisch warten, bis die
-   * Engine das letzte Segment verarbeitet hat. Alle Transkript-Events sind
-   * beim Aufloesen des Promises bereits beim Transkript-Listener angekommen.
+   * Hotkey-Stop: Aufnahme beenden und warten, bis die Engine alles verarbeitet
+   * hat oder nicht mehr weiterkommt. Alle Transkript-Events sind beim Aufloesen
+   * des Promises bereits beim Transkript-Listener angekommen, spaetere gehoeren
+   * nicht mehr zu diesem Diktat.
    */
-  async stopDictationAndFlush(): Promise<void> {
+  async stopDictationAndFlush(): Promise<DiktatAbschluss> {
+    const diktat = this.diktat;
     this.schliesseMikrofon();
     await this.broadcastStatus();
-    await this.engine?.flushAndWait(FLUSH_TIMEOUT_MS);
+    const ausgang = (await this.engine?.flushAndWait(STILLSTAND_MS)) ?? 'abgebrochen';
+    if (this.diktat === diktat) {
+      this.diktat = null;
+    }
+    if (ausgang === 'stillstand') {
+      void this.ersetzeEngine();
+    }
+    if (ausgang !== 'fertig') {
+      return 'ende-fehlt';
+    }
+    return diktat?.lueckenhaft === true ? 'stueck-fehlt' : 'vollstaendig';
   }
 
   /**
    * Aufnahme abbrechen, ohne zu transkribieren (Sperrbildschirm/Suspend):
-   * Capture stoppen, akkumuliertes Audio in der Engine verwerfen.
+   * Capture stoppen, alles Audio in der Engine verwerfen.
    */
   async abortDictation(): Promise<void> {
     this.schliesseMikrofon();
-    this.engine?.reset();
+    this.diktat = null;
+    this.engine?.verwerfen();
+    await this.broadcastStatus();
+  }
+
+  /**
+   * Beendet die Engine, damit der naechste Start eine frische laedt. Ein
+   * laufender Rechenschritt laesst sich nicht anhalten: Er wuerde das naechste
+   * Diktat aufhalten, wenn er haengt oder dem Nutzer schon zu lange dauert.
+   */
+  async ersetzeEngine(): Promise<void> {
+    await this.nacheinander(() => this.entladeEngine());
     await this.broadcastStatus();
   }
 

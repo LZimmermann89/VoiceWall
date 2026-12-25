@@ -27,6 +27,8 @@ export const zustand = {
   schreibfehler: null as Error | null,
   /** Alle Anzeige-Zustaende des Overlays in Reihenfolge. */
   overlay: [] as unknown[],
+  /** Texte, die das Hauptfenster anzeigt. */
+  hauptfenster: [] as unknown[],
   /** Beschriftung des obersten Eintrags im Tray-Menue. */
   trayEintrag: '',
   aufnahmefenster: [] as Fenster[],
@@ -47,6 +49,7 @@ export function setzeAttrappeZurueck(): void {
     zwischenablage: 'VORHER',
     schreibfehler: null,
     overlay: [],
+    hauptfenster: [],
     trayEintrag: '',
     aufnahmefenster: [],
     aufnahmefensterLaedt: false,
@@ -79,6 +82,8 @@ export class Fenster extends EventEmitter {
         this.empfange(kanal);
       } else if (kanal === 'overlay:state') {
         zustand.overlay.push(inhalt);
+      } else if (kanal === 'dictation:transcript') {
+        zustand.hauptfenster.push(inhalt);
       }
     },
   });
@@ -124,22 +129,36 @@ export class Fenster extends EventEmitter {
   hide = (): void => undefined;
 }
 
-/** Engine-Prozess: antwortet auf init und flush, sonst nur Protokoll. */
+/**
+ * Engine-Prozess: antwortet auf init und flush. Wie der echte schreibt er zu
+ * jedem Text dazu, in welcher Sitzung er gesprochen wurde.
+ */
 export class EngineProzess extends EventEmitter {
   readonly stdout = new EventEmitter();
   readonly stderr = new EventEmitter();
   /** Noch nicht beantwortete Abschluesse. */
   private readonly offen: string[] = [];
   beendet = false;
+  /** Arten der angekommenen Befehle. */
+  readonly befehle: string[] = [];
+  sitzung: number | undefined;
 
-  postMessage = (befehl: { type: string; requestId?: string }): void => {
+  postMessage = (befehl: { type: string; requestId?: string; sitzung?: number }): void => {
+    this.befehle.push(befehl.type);
+    if (befehl.type === 'reset') {
+      this.sitzung = befehl.sitzung;
+    }
     if (befehl.type === 'init' && !zustand.engineLaedt) {
       queueMicrotask(this.bereit);
     }
     if (befehl.type === 'flush' && befehl.requestId !== undefined) {
       this.offen.push(befehl.requestId);
       if (!zustand.abschlussWartet) {
-        queueMicrotask(this.abgeschlossen);
+        queueMicrotask(() => {
+          while (this.offen.length > 0) {
+            this.abgeschlossen();
+          }
+        });
       }
     }
   };
@@ -155,8 +174,16 @@ export class EngineProzess extends EventEmitter {
       this.emit('message', { type: 'ready' });
     }
   };
-  verschriftet = (text: string): void => {
-    this.emit('message', { type: 'transcript', text, durationMs: 10, audioMs: 1000 });
+  verschriftet = (text: string, sitzung = this.sitzung): void => {
+    this.emit('message', { type: 'transcript', text, durationMs: 10, audioMs: 1000, sitzung });
+  };
+  /** Lebenszeichen: Es wird gerechnet, aber noch ist nichts fertig. */
+  rechnet = (): void => {
+    this.emit('message', { type: 'fortschritt' });
+  };
+  /** Ein Abschnitt liess sich nicht verschriften. */
+  verliert = (sitzung = this.sitzung): void => {
+    this.emit('message', { type: 'verlust', sitzung });
   };
   abgestuerzt = (): void => {
     this.beendet = true;

@@ -769,6 +769,19 @@ export const en: Uebersetzung = {
         'An error occurred while handing over the text. The text is not lost: it is shown in the VoiceWall window under "Dictation" and can be copied there. Details are in the local log under userData.',
       overlayUebergabeFehlgeschlagen: 'Handover failed. The text is still here, please copy it.',
       nichtsAufgenommen: 'Cancelled. Nothing was recorded.',
+      overlayErkennungDauert: 'Still transcribing. Press the shortcut again to cancel.',
+      overlayErkennungAbgebrochen: 'Cancelled. Use Copy to get the recognised part.',
+      overlayNichtsErkannt: 'Transcription did not finish. Please dictate again.',
+      overlayUnvollstaendig: (endeFehlt: boolean): string =>
+        endeFehlt
+          ? 'The end of the dictation is missing. Please check the text.'
+          : 'Part of the dictation is missing. Please check the text.',
+      unvollstaendig: (endeFehlt: boolean): string =>
+        `${
+          endeFehlt
+            ? 'The end of the dictation is missing: transcription stalled or crashed.'
+            : 'Part of the dictation is missing: one section could not be transcribed.'
+        } The recognised text is shown under "Dictation" and can be copied there. Please check the text and dictate the missing part again.`,
       kopierenFehlgeschlagen: 'Copying failed. The text is shown in the VoiceWall window.',
       notizHotkeyWieDiktat:
         'This shortcut is already the dictation hotkey. Please choose a different one for the quick note.',
@@ -1099,6 +1112,7 @@ export const en: Uebersetzung = {
     tray: {
       diktatStarten: 'Start dictation',
       diktatStoppen: 'Stop dictation',
+      erkennungAbbrechen: 'Cancel transcription',
       notizStarten: 'Record quick note',
       fensterOeffnen: 'Open VoiceWall',
       beenden: 'Quit VoiceWall',

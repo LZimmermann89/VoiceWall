@@ -8,14 +8,10 @@
  * echten Engine-Verwaltung; ersetzt sind Electron und der Engine-Prozess. Das
  * Gegenstueck im Aufnahmefenster prueft capture.test.ts.
  */
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultGlobalConfig } from '../../src/shared/config';
 import type { AppStatus } from '../../src/shared/schema';
 import type { OverlayStatePayload } from '../../src/shared/types';
-import type { Logger } from '../../src/main/log/logger';
 import { EREIGNIS, setzeAttrappeZurueck, zustand, type EngineProzess } from './electron-attrappe';
 
 vi.mock('electron', async () => (await import('./electron-attrappe')).electron);
@@ -34,11 +30,7 @@ vi.mock('../../src/main/paste/index', () => ({
   }),
 }));
 
-const { DictationFlowController } = await import('../../src/main/dictation/flow-controller');
-const { DictationOrchestrator } = await import('../../src/main/stt/orchestrator');
-const { GlobalConfigWriter } = await import('../../src/main/config/config-writer');
-const { ALL_MODEL_DESCRIPTORS } = await import('../../src/main/model/model-catalog');
-const { recordConsent } = await import('../../src/main/consent/consent-store');
+const { baueDiktat, ruhe } = await import('./diktat-aufbau');
 const { IpcChannel } = await import('../../src/main/ipc/channels');
 const { texte } = await import('../../src/main/i18n');
 
@@ -47,28 +39,8 @@ const warte = <T>(pruefung: () => T): Promise<T> => vi.waitFor(pruefung, { timeo
 
 type Ergebnis = { ok: true } | { ok: false; message: string };
 
-/** Platzhalter-Modelle samt Integritaets-Marker: sie gelten als vorhanden. */
-async function legeModelleAn(ordner: string): Promise<void> {
-  const modelle = join(ordner, 'models');
-  await mkdir(modelle);
-  const marker: Record<string, object> = {};
-  for (const modell of ALL_MODEL_DESCRIPTORS) {
-    const pfad = join(modelle, modell.fileName);
-    await writeFile(pfad, 'x');
-    const info = await stat(pfad);
-    marker[modell.fileName] = {
-      sha256: modell.sha256,
-      byteSize: info.size,
-      mtimeMs: info.mtimeMs,
-    };
-  }
-  await writeFile(join(modelle, '.model-integrity.json'), JSON.stringify(marker));
-}
-
 describe('Abbruch waehrend des Aufnahmestarts', () => {
-  let ordner: string;
-  let orchestrator: InstanceType<typeof DictationOrchestrator>;
-  let controller: InstanceType<typeof DictationFlowController>;
+  let aufbau: Awaited<ReturnType<typeof baueDiktat>>;
 
   const druecke = (): void => {
     zustand.kuerzel.get(defaultGlobalConfig().hotkey.accelerator)?.();
@@ -78,13 +50,11 @@ describe('Abbruch waehrend des Aufnahmestarts', () => {
   };
   const ueberIpc = (kanal: string): Promise<Ergebnis> =>
     zustand.handler.get(kanal)?.(EREIGNIS) as Promise<Ergebnis>;
-  const status = (): Promise<AppStatus> => orchestrator.getStatus();
+  const status = (): Promise<AppStatus> => aufbau.orchestrator.getStatus();
   const letztesOverlay = (): OverlayStatePayload | undefined =>
     zustand.overlay.at(-1) as OverlayStatePayload | undefined;
   const mikrofonOffen = (): boolean => zustand.aufnahmefenster.some((f) => f.mikrofonOffen);
   const starts = (): number => zustand.aufnahmefenster.reduce((summe, f) => summe + f.starts, 0);
-  /** Laesst alle angestossenen Ablaeufe (Dateizugriffe, IPC) auslaufen. */
-  const ruhe = (): Promise<void> => new Promise((weiter) => setTimeout(weiter, 60));
   const ladendeEngine = async (): Promise<EngineProzess> =>
     warte(() => {
       const engine = zustand.engines.at(-1);
@@ -127,44 +97,10 @@ describe('Abbruch waehrend des Aufnahmestarts', () => {
   beforeEach(async () => {
     setzeAttrappeZurueck();
     eingefuegt.length = 0;
-    ordner = await mkdtemp(join(tmpdir(), 'voicewall-abbruch-'));
-    await legeModelleAn(ordner);
-    await recordConsent(ordner);
-    const vorgabe = defaultGlobalConfig();
-    await writeFile(
-      join(ordner, 'config.json'),
-      JSON.stringify({ ...vorgabe, clipboard: { ...vorgabe.clipboard, restorePrevious: false } }),
-    );
-    const still = (): void => undefined;
-    const logger: Logger = { debug: still, info: still, warn: still, error: still };
-    orchestrator = new DictationOrchestrator({
-      userDataPath: ordner,
-      logger,
-      getMainWindow: () => null,
-      enableTestIpc: false,
-      useGpu: false,
-    });
-    orchestrator.register();
-    await orchestrator.init();
-    controller = new DictationFlowController({
-      userDataPath: ordner,
-      logger,
-      configWriter: new GlobalConfigWriter({ userDataPath: ordner, logger }),
-      orchestrator,
-      companies: null,
-      openMainWindow: () => undefined,
-      quitApp: () => undefined,
-      enableTestIpc: false,
-    });
-    await controller.init();
+    aufbau = await baueDiktat();
   });
 
-  afterEach(async () => {
-    controller.shutdown();
-    await orchestrator.shutdown();
-    await ruhe();
-    await rm(ordner, { recursive: true, force: true });
-  });
+  afterEach(() => aufbau.abbauen());
 
   it('zweiter Druck, waehrend die Engine laedt: ehrliche Meldung, danach normaler Start', async () => {
     zustand.engineLaedt = true;
@@ -388,8 +324,8 @@ describe('Abbruch waehrend des Aufnahmestarts', () => {
       zustand.engineLaedt = true;
       const start = ueberIpc(IpcChannel.StartDictation);
       const engine = await ladendeEngine();
-      controller.shutdown();
-      const ende = orchestrator.shutdown();
+      aufbau.controller.shutdown();
+      const ende = aufbau.orchestrator.shutdown();
       if (wirdFertig) {
         engine.bereit();
       }
@@ -403,8 +339,8 @@ describe('Abbruch waehrend des Aufnahmestarts', () => {
 
   it('App beenden, bevor die Engine gestartet ist: es startet keine mehr', async () => {
     druecke();
-    controller.shutdown();
-    await orchestrator.shutdown();
+    aufbau.controller.shutdown();
+    await aufbau.orchestrator.shutdown();
     await ruhe();
     expect(zustand.engines).toEqual([]);
     expect(zustand.aufnahmefenster).toEqual([]);
@@ -413,7 +349,7 @@ describe('Abbruch waehrend des Aufnahmestarts', () => {
   it('App beenden bei laufender Aufnahme: das Mikrofon schliesst sofort', async () => {
     await ueberIpc(IpcChannel.StartDictation);
     expect(mikrofonOffen()).toBe(true);
-    const ende = orchestrator.shutdown();
+    const ende = aufbau.orchestrator.shutdown();
     expect(mikrofonOffen()).toBe(false);
     await ende;
   });
@@ -441,7 +377,7 @@ describe('Abbruch waehrend des Aufnahmestarts', () => {
     const erste = await ladendeEngine();
     erste.abgestuerzt();
     expect(zustand.engines).toHaveLength(2);
-    const wechsel = orchestrator.setModelChoice('fp16');
+    const wechsel = aufbau.orchestrator.setModelChoice('fp16');
     zustand.engines[1]?.bereit();
     await wechsel;
     expect(await start).toEqual({ ok: true });

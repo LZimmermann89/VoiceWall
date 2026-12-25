@@ -93,6 +93,9 @@ welcome (see the test guide `docs/TESTLEITFADEN.md`, English version:
   on Windows the CPU does the work. Audio lives exclusively in memory
   (processed in sections of at most about 25 seconds, the buffer is
   actively zeroed after every section) and is never written to disk.
+  After you stop, VoiceWall waits until the complete text has been
+  transcribed. If that takes longer than five seconds, the overlay says
+  so and the shortcut cancels the wait.
   Optionally, English can be chosen per company as the dictation language (the original multilingual
   large-v3-turbo, a one-time additional download of about 574 MB;
   VoiceWall remains primarily optimised for German).

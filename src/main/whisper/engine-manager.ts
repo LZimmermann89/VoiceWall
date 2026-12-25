@@ -34,7 +34,15 @@ export interface TranscriptEvent {
   readonly text: string;
   readonly durationMs: number;
   readonly audioMs: number;
+  /** Nummer der Aufnahme, in der der Text gesprochen wurde. */
+  readonly sitzung?: number;
 }
+
+/**
+ * Ausgang eines Abschlusses: alles verarbeitet, die Engine steht still oder sie
+ * ist weg (abgestuerzt, beendet) bzw. die Aufnahme wurde verworfen.
+ */
+export type Abschluss = 'fertig' | 'stillstand' | 'abgebrochen';
 
 /** Diktat-Kontext: feste Sprache plus optionaler Woerterbuch-Prompt. */
 export interface DictationContext {
@@ -47,6 +55,12 @@ export interface EngineCallbacks {
   readonly onTranscript: (event: TranscriptEvent) => void;
   /** VAD hat keine Sprache erkannt (kontinuierlicher Modus). */
   readonly onSilence: () => void;
+  /**
+   * Audio ging verloren, im Text fehlt ein Stueck: ein Abschnitt der genannten
+   * Aufnahme liess sich nicht verschriften, oder die Engine ist abgestuerzt
+   * (null: betroffen ist, was gerade lief).
+   */
+  readonly onVerlust: (sitzung: number | null) => void;
   /** Fataler, nicht mehr behebbarer Engine-Fehler (Katalog-UI-Meldung). */
   readonly onFatal: (message: string) => void;
 }
@@ -80,8 +94,15 @@ export class WhisperEngineManager {
   private startWaiter: ((result: Result<void, string>) => void) | null = null;
   private requestCounter = 0;
   private readonly pending = new Map<string, PendingSegment>();
-  /** Wartende flushAndWait-Aufrufer (Hotkey-Stop), aufgeloest bei flush-done. */
-  private readonly pendingFlushes = new Map<string, () => void>();
+  /** Wartende flushAndWait-Aufrufer (Hotkey-Stop). */
+  private readonly pendingFlushes = new Map<
+    string,
+    { readonly ende: (ausgang: Abschluss) => void; readonly fortschritt: () => void }
+  >();
+  /** Laufende Aufnahme; nach einem Engine-Neustart wird sie erneut gesetzt. */
+  private sitzung = 0;
+  /** Texte aus Aufnahmen bis zu dieser Nummer zaehlen nicht mehr. */
+  private verworfenBis = 0;
   private readonly workerPath = join(import.meta.dirname, 'engine.worker.js');
   /**
    * RAM-only-Puffer fuer native whisper.cpp-Zeilen, die die Allowlist nicht
@@ -176,6 +197,7 @@ export class WhisperEngineManager {
             uiLanguage: getUiLanguage(),
           });
         }
+        this.post({ type: 'reset', sitzung: this.sitzung });
         this.settleStart(ok(undefined));
         return;
       case 'init-error':
@@ -190,15 +212,18 @@ export class WhisperEngineManager {
           text: event.text,
           durationMs: event.durationMs,
           audioMs: event.audioMs,
+          ...(event.sitzung === undefined ? {} : { sitzung: event.sitzung }),
         };
         if (event.requestId !== undefined) {
           this.resolvePending(event.requestId, ok(transcript));
-        } else {
+        } else if ((event.sitzung ?? 0) > this.verworfenBis) {
+          this.meldeFortschritt();
           this.callbacks.onTranscript(transcript);
         }
         return;
       }
       case 'silence':
+        this.meldeFortschritt();
         if (event.requestId !== undefined) {
           this.resolvePending(event.requestId, ok(null));
         } else {
@@ -206,13 +231,16 @@ export class WhisperEngineManager {
         }
         return;
       case 'flush-done': {
-        const waiter = this.pendingFlushes.get(event.requestId);
-        if (waiter !== undefined) {
-          this.pendingFlushes.delete(event.requestId);
-          waiter();
-        }
+        this.pendingFlushes.get(event.requestId)?.ende('fertig');
         return;
       }
+      case 'fortschritt':
+        this.meldeFortschritt();
+        return;
+      case 'verlust':
+        this.meldeFortschritt();
+        this.callbacks.onVerlust(event.sitzung);
+        return;
       case 'transcribe-error':
         this.logger.error(`Transkriptionsfehler: ${event.message}`);
         if (event.requestId !== undefined) {
@@ -232,12 +260,7 @@ export class WhisperEngineManager {
     for (const [requestId] of this.pending) {
       this.resolvePending(requestId, err(texte().engine.beendetVorErgebnis));
     }
-    // Wartende Flushes aufloesen (der Aufrufer arbeitet mit dem bis dahin
-    // eingegangenen Text weiter; haengen darf er nie).
-    for (const [, waiter] of this.pendingFlushes) {
-      waiter();
-    }
-    this.pendingFlushes.clear();
+    this.brichAbschluesseAb();
     if (this.shuttingDown) {
       this.logger.info('Whisper-Engine planmaessig beendet.');
       return;
@@ -248,6 +271,7 @@ export class WhisperEngineManager {
       code,
       suppressedLines: this.nativeLogBuffer.size,
     });
+    this.callbacks.onVerlust(null);
     if (this.restarts >= MAX_RESTARTS) {
       const message = texte().engine.mehrfachAbgestuerzt;
       this.logger.error(message);
@@ -261,6 +285,19 @@ export class WhisperEngineManager {
       `Starte Whisper-Engine neu (Versuch ${String(this.restarts)}/${String(MAX_RESTARTS)}).`,
     );
     this.spawnAndInit();
+  }
+
+  /** Loest wartende Abschluesse auf; haengen darf ihr Aufrufer nie. */
+  private brichAbschluesseAb(): void {
+    for (const abschluss of [...this.pendingFlushes.values()]) {
+      abschluss.ende('abgebrochen');
+    }
+  }
+
+  private meldeFortschritt(): void {
+    for (const abschluss of this.pendingFlushes.values()) {
+      abschluss.fortschritt();
+    }
   }
 
   private resolvePending(requestId: string, result: Result<TranscriptEvent | null, string>): void {
@@ -295,37 +332,53 @@ export class WhisperEngineManager {
   }
 
   /**
-   * Wie flush(), wartet aber deterministisch, bis der Worker das letzte
-   * Segment verarbeitet hat (alle Transkript-Events sind dann zugestellt).
-   * Ein Timeout schuetzt gegen einen haengenden Worker; der Aufrufer arbeitet
-   * dann mit dem bis dahin eingegangenen Text weiter.
+   * Wie flush(), wartet aber, bis der Worker alles verarbeitet hat (alle
+   * Transkript-Events sind dann zugestellt). Solange er rechnet, gibt es keine
+   * Frist: Auf einem langsamen Rechner dauert ein langes Diktat Minuten. Erst
+   * wenn `stillstandMs` lang kein Lebenszeichen kommt, endet das Warten.
    */
-  flushAndWait(timeoutMs: number): Promise<void> {
+  flushAndWait(stillstandMs: number): Promise<Abschluss> {
     if (!this.ready || this.child === null) {
-      return Promise.resolve();
+      return Promise.resolve('abgebrochen');
     }
     this.requestCounter += 1;
     const requestId = `flush-${String(this.requestCounter)}`;
-    return new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        if (this.pendingFlushes.delete(requestId)) {
-          this.logger.warn(
-            `Flush-Timeout nach ${String(timeoutMs)} ms: verarbeite mit bisherigem Text weiter.`,
+    return new Promise((resolve) => {
+      let frist: NodeJS.Timeout | undefined;
+      const ende = (ausgang: Abschluss): void => {
+        clearTimeout(frist);
+        this.pendingFlushes.delete(requestId);
+        resolve(ausgang);
+      };
+      const fortschritt = (): void => {
+        clearTimeout(frist);
+        frist = setTimeout(() => {
+          this.logger.error(
+            `Die Whisper-Engine steht seit ${String(stillstandMs)} ms still, das Warten endet.`,
           );
-          resolve();
-        }
-      }, timeoutMs);
-      this.pendingFlushes.set(requestId, () => {
-        clearTimeout(timer);
-        resolve();
-      });
+          ende('stillstand');
+        }, stillstandMs);
+      };
+      fortschritt();
+      this.pendingFlushes.set(requestId, { ende, fortschritt });
       this.post({ type: 'flush', requestId });
     });
   }
 
-  /** Laufendes Segment ohne Transkription verwerfen. */
-  reset(): void {
-    this.post({ type: 'reset' });
+  /**
+   * Neue Aufnahme beginnen. Noch offene Abschluesse frueherer Aufnahmen laufen
+   * zu Ende, ihre Texte tragen deren Nummer.
+   */
+  beginneSitzung(nummer: number): void {
+    this.sitzung = nummer;
+    this.post({ type: 'reset', sitzung: nummer });
+  }
+
+  /** Alles Aufgenommene sofort verwerfen; was noch eintrifft, zaehlt nicht mehr. */
+  verwerfen(): void {
+    this.verworfenBis = this.sitzung;
+    this.post({ type: 'verwerfen' });
+    this.brichAbschluesseAb();
   }
 
   /**

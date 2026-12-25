@@ -14,8 +14,10 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   detectSpeech,
+  feinesTuning,
   transcribeSpeech,
   transcribeWithVadGate,
+  transcribeWoerter,
   type VadTuning,
 } from '../../src/main/whisper/segmenter';
 import { Sprachpuffer } from '../../src/main/whisper/sprachpuffer';
@@ -56,12 +58,25 @@ describe.skipIf(!modelsAvailable)('Sprachpuffer mit Whisper (lokal, Modelle vorh
       filePath: whisperModelPath,
       useGpu: process.platform === 'darwin',
     });
-    vad = await initWhisperVad({ filePath: sileroModelPath, useGpu: false, nThreads: 4 });
+    vad = await initWhisperVad({ filePath: sileroModelPath, useGpu: false, nThreads: 1 });
   });
 
   afterAll(async () => {
     await whisper.release();
     await vad.release();
+  });
+
+  it('liefert wortweise denselben Text, mit aufsteigenden Zeiten im Ton', async () => {
+    const pcm = loadWavPcm(wavPath);
+    const dauer = pcm.byteLength / 2 / 16_000;
+    const { text } = await transcribeSpeech(whisper, pcm);
+    const { woerter: mitZeiten } = await transcribeWoerter(whisper, pcm);
+    expect(mitZeiten.map((wort) => wort.text).join(' ')).toBe(text);
+    mitZeiten.forEach((wort, index) => {
+      expect(wort.beginn).toBeGreaterThanOrEqual(mitZeiten[index - 1]?.ende ?? 0);
+      expect(wort.ende).toBeGreaterThanOrEqual(wort.beginn);
+      expect(wort.ende).toBeLessThanOrEqual(dauer + 0.1);
+    });
   });
 
   it('verliert nichts, wenn nach der Sprechpause sofort weitergesprochen wird', async () => {
@@ -75,7 +90,7 @@ describe.skipIf(!modelsAvailable)('Sprachpuffer mit Whisper (lokal, Modelle vorh
       },
       {
         tuning: TUNING,
-        detectSpeech: (pcm) => detectSpeech(vad, pcm, TUNING),
+        detectSpeech: (pcm, fein) => detectSpeech(vad, pcm, fein ? feinesTuning(TUNING) : TUNING),
         transcribe: (pcm) => {
           if (!zweiterGesendet) {
             zweiterGesendet = true;
@@ -85,8 +100,10 @@ describe.skipIf(!modelsAvailable)('Sprachpuffer mit Whisper (lokal, Modelle vorh
           }
           return transcribeSpeech(whisper, pcm);
         },
+        transcribeWoerter: (pcm) => transcribeWoerter(whisper, pcm),
         onTranscript: ({ text }) => texte.push(text),
         onSilence: () => undefined,
+        onVerlust: () => undefined,
       },
     );
 

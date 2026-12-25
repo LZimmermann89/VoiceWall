@@ -97,7 +97,10 @@ echter Windows-Hardware aus, Testberichte sind willkommen (siehe
   rechnet die GPU mit (Metal), unter Windows die CPU. Audio lebt
   ausschließlich im Arbeitsspeicher (verarbeitet in Abschnitten von
   höchstens rund 25 Sekunden, der Puffer wird nach jedem Abschnitt aktiv
-  genullt) und wird nie auf die Festplatte geschrieben. Optional lässt
+  genullt) und wird nie auf die Festplatte geschrieben. Nach dem Stopp
+  wartet VoiceWall, bis der ganze Text erkannt ist. Dauert das länger als
+  fünf Sekunden, sagt es das Overlay, und das Tastenkürzel bricht das
+  Warten ab. Optional lässt
   sich pro Firma Englisch als Diktatsprache wählen (originales multilinguales large-v3-turbo, einmaliger
   zusätzlicher Download von ca. 574 MB; VoiceWall bleibt primär für
   Deutsch optimiert).

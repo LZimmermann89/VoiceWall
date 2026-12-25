@@ -15,7 +15,9 @@
  *
  * Toggle-Semantik: Der erste Druck startet, der zweite stoppt. Waehrend
  * transcribing/delivering wird der Hotkey bewusst ignoriert (kein Abbruch
- * halbfertiger Zustellung, kein versehentlicher Doppelstart).
+ * halbfertiger Zustellung, kein versehentlicher Doppelstart). Dauert die
+ * Erkennung laenger, bietet der FlowController den Abbruch an und schickt beim
+ * naechsten Druck `cancel` statt `toggle`.
  */
 
 export type DictationFlowState = 'idle' | 'recording' | 'transcribing' | 'delivering';
@@ -27,7 +29,7 @@ export type DictationFlowEvent =
   | 'flush-complete'
   /** Zustellung (Clipboard + Paste) abgeschlossen, egal ob erfolgreich. */
   | 'delivery-complete'
-  /** Abbruch von aussen (Sperrbildschirm, Suspend, fataler Fehler). */
+  /** Abbruch (Sperrbildschirm, Suspend, Nutzer will nicht laenger warten). */
   | 'cancel';
 
 export type DictationFlowAction =

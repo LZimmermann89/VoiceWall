@@ -2,6 +2,7 @@
  * Tray-Icon mit sichtbarem Aufnahme-Zustand:
  * - idle: Ring als macOS-Template-Image (passt sich Hell-/Dunkelmodus an).
  * - recording: roter Punkt (kein Template, Farbe = eindeutiger Indikator).
+ * - Dauert die Erkennung nach dem Stopp laenger, laesst sie sich hier abbrechen.
  *
  * Das Tray haelt die App zusammen mit der window-all-closed-Anpassung am
  * Leben, sodass der globale Hotkey auch ohne offenes Hauptfenster
@@ -26,9 +27,12 @@ export interface TrayHandlers {
   readonly onQuit: () => void;
 }
 
+/** Was der oberste Menueeintrag tut: starten, stoppen oder abbrechen. */
+export type TrayZustand = 'ruhe' | 'aufnahme' | 'erkennung';
+
 export interface TrayController {
-  /** Aufnahme-Zustand sichtbar machen (Icon-Wechsel + Menue-Text). */
-  readonly setRecording: (recording: boolean) => void;
+  /** Zustand sichtbar machen (Icon-Wechsel + Menue-Text). */
+  readonly setZustand: (zustand: TrayZustand) => void;
   /** Menue/Tooltip mit der aktuellen UI-Sprache neu aufbauen. */
   readonly refreshLanguage: () => void;
   readonly destroy: () => void;
@@ -50,19 +54,25 @@ export function createTrayController(handlers: TrayHandlers): TrayController {
   const tray = new Tray(idleIcon);
   // Der Tooltip im Ruhezustand ist der Produktname (Eigenname, sprachneutral).
   tray.setToolTip('VoiceWall');
-  let isRecording = false;
+  let zustand: TrayZustand = 'ruhe';
 
   const applyState = (): void => {
     const t = texte().tray;
+    const isRecording = zustand === 'aufnahme';
+    const hauptaktion = {
+      ruhe: t.diktatStarten,
+      aufnahme: t.diktatStoppen,
+      erkennung: t.erkennungAbbrechen,
+    }[zustand];
     tray.setContextMenu(
       Menu.buildFromTemplate([
         {
-          label: isRecording ? t.diktatStoppen : t.diktatStarten,
+          label: hauptaktion,
           click: handlers.onToggleDictation,
         },
-        // Waehrend einer laufenden Aufnahme waere ein zweiter Startpunkt
-        // irrefuehrend: der Modus steht bereits fest, gestoppt wird oben.
-        ...(isRecording ? [] : [{ label: t.notizStarten, click: handlers.onToggleNotiz }]),
+        // Waehrend eines laufenden Diktats waere ein zweiter Startpunkt
+        // irrefuehrend: der Modus steht bereits fest, beendet wird oben.
+        ...(zustand === 'ruhe' ? [{ label: t.notizStarten, click: handlers.onToggleNotiz }] : []),
         { label: t.fensterOeffnen, click: handlers.onOpenWindow },
         { type: 'separator' },
         { label: t.beenden, click: handlers.onQuit },
@@ -74,8 +84,8 @@ export function createTrayController(handlers: TrayHandlers): TrayController {
   applyState();
 
   return {
-    setRecording: (recording) => {
-      isRecording = recording;
+    setZustand: (neu) => {
+      zustand = neu;
       applyState();
     },
     refreshLanguage: () => {
