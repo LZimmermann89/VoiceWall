@@ -101,6 +101,7 @@ const DEFAULT_FLOW_STATUS: FlowStatus = {
   lastTranscript: null,
   clipboardRestoreEnabled: true,
   aufbereitung: {
+    zeichensetzung: true,
     fuellwoerterEntfernen: true,
     wortdopplungenEntfernen: false,
     sprachkommandos: false,
@@ -122,6 +123,31 @@ const STILLSTAND_MS = 120_000;
  * unterwegs ging ein Stueck verloren (z. B. Engine-Absturz bei der Aufnahme).
  */
 export type DiktatAbschluss = 'vollstaendig' | 'ende-fehlt' | 'stueck-fehlt';
+
+/**
+ * Was der Nutzer waehrend eines Diktats sofort erfahren muss. Gemeldet wird nur
+ * bei laufendem Diktat, nie bei einer Testaufnahme.
+ */
+export type DiktatEreignis =
+  /** Das Mikrofon ist offen, ab jetzt zaehlt jedes Wort. */
+  | { readonly art: 'aufnahme-laeuft' }
+  /** Das Mikrofon liess sich nicht oeffnen. */
+  | { readonly art: 'mikrofon-fehler'; readonly meldung: string }
+  /** Das Mikrofon ist mitten in der Aufnahme weggefallen. */
+  | { readonly art: 'mikrofon-weg' }
+  /** Die Erkennung ist abgestuerzt; bis `erkennung-bereit` geht Ton verloren. */
+  | { readonly art: 'erkennung-neustart' }
+  | { readonly art: 'erkennung-bereit' }
+  /** Die Erkennung laesst sich nicht wieder starten. */
+  | { readonly art: 'erkennung-ausgefallen' }
+  /** So viel Ton ist nach dem Stopp noch zu verschriften. */
+  | { readonly art: 'rueckstand'; readonly restMs: number };
+
+/**
+ * So lange darf das Aufnahmefenster fuer seinen letzten Ton brauchen. Es
+ * antwortet in Millisekunden; die Frist greift nur, wenn es haengt.
+ */
+const STOPP_BESTAETIGUNG_MS = 1000;
 
 /**
  * Fehler-DETAILS des Capture-Fensters: nur begrenzte Strings. Das
@@ -151,6 +177,9 @@ export class DictationOrchestrator {
   private beendet = false;
   private lastError: string | null = null;
   private transcriptListener: ((text: string, audioMs: number) => void) | null = null;
+  private ereignisListener: ((ereignis: DiktatEreignis) => void) | null = null;
+  /** Wartet auf die Bestaetigung des Aufnahmefensters, dass aller Ton da ist. */
+  private stoppBestaetigt: (() => void) | null = null;
   private flowStatusProvider: (() => FlowStatus) | null = null;
   /**
    * Liefert den Diktat-Kontext der aktiven Firma: feste
@@ -170,7 +199,11 @@ export class DictationOrchestrator {
    * Aufnahme des laufenden Diktats. Nur ihre Texte gehen an den FlowController;
    * was von einer frueheren Aufnahme verspaetet eintrifft, gehoert nicht dazu.
    */
-  private diktat: { readonly sitzung: number; lueckenhaft: boolean } | null = null;
+  private diktat: {
+    readonly sitzung: number;
+    lueckenhaft: boolean;
+    endeFehlt: boolean;
+  } | null = null;
 
   private engine: WhisperEngineManager | null = null;
   /** Reiht Start, Tausch und Entladen der Engine hintereinander ein. */
@@ -227,10 +260,22 @@ export class DictationOrchestrator {
       }
       return this.guarded(() => this.prepareModels(parsed.data));
     });
+    // Die Knoepfe der Testaufnahme fassen ein laufendes Diktat nicht an: Beide
+    // teilen sich ein Mikrofon, "stoppen" schloesse es auch fuer das Diktat.
     ipcMain.handle(IpcChannel.StartDictation, () =>
-      this.guarded(() => this.startDictation('testaufnahme')),
+      this.guarded(() =>
+        this.diktat === null
+          ? this.startDictation('testaufnahme')
+          : Promise.resolve({ ok: false as const, message: texte().stt.diktatLaeuft }),
+      ),
     );
-    ipcMain.handle(IpcChannel.StopDictation, () => this.guarded(() => this.stopDictation()));
+    ipcMain.handle(IpcChannel.StopDictation, () =>
+      this.guarded(() =>
+        this.diktat === null
+          ? this.stopDictation()
+          : Promise.resolve({ ok: false as const, message: texte().stt.diktatLaeuft }),
+      ),
+    );
 
     // Modelle-Reiter: Detailstatus, Einzel-Download, kontrolliertes
     // Loeschen. Eingaben werden per zod validiert; Fehler bleiben Results.
@@ -286,12 +331,19 @@ export class DictationOrchestrator {
       // Zod-Schema an der Vertrauensgrenze: nur begrenzte Strings akzeptieren.
       const parsed = captureErrorSchema.safeParse(message);
       if (parsed.success) {
-        this.setError(texte().stt.mikrofonZugriffFehler(parsed.data));
+        this.mikrofonAusgefallen(texte().stt.mikrofonZugriffFehler(parsed.data));
       }
     });
     ipcMain.on(IpcChannel.CaptureStarted, () => {
       this.aufnahmeBestaetigt = true;
       this.deps.logger.info('Capture-Fenster meldet: Aufnahme laeuft.');
+      this.melde({ art: 'aufnahme-laeuft' });
+    });
+    ipcMain.on(IpcChannel.CaptureStopped, () => {
+      this.stoppBestaetigt?.();
+    });
+    ipcMain.on(IpcChannel.CaptureLost, () => {
+      this.mikrofonAusgefallen(texte().stt.mikrofonWeg);
     });
 
     if (this.deps.enableTestIpc) {
@@ -336,6 +388,14 @@ export class DictationOrchestrator {
     await this.broadcastStatus();
   }
 
+  /**
+   * Laeuft eine Aufnahme oder deren Abschluss? Ein Wechsel des Modells
+   * beendete die Erkennung und kostete den Text dazwischen.
+   */
+  get istBeschaeftigt(): boolean {
+    return this.diktat !== null || this.dictationActive;
+  }
+
   /** Laedt den persistierten Zustand (Einwilligung) fruehzeitig. */
   async init(): Promise<void> {
     await this.loadInitialState();
@@ -357,6 +417,37 @@ export class DictationOrchestrator {
    */
   setTranscriptListener(listener: ((text: string, audioMs: number) => void) | null): void {
     this.transcriptListener = listener;
+  }
+
+  /** Registriert den Empfaenger fuer Ereignisse eines laufenden Diktats. */
+  setEreignisListener(listener: ((ereignis: DiktatEreignis) => void) | null): void {
+    this.ereignisListener = listener;
+  }
+
+  private melde(ereignis: DiktatEreignis): void {
+    if (this.diktat !== null) {
+      this.ereignisListener?.(ereignis);
+    }
+  }
+
+  /**
+   * Das Mikrofon ging nicht auf oder ist weggefallen. Ein Diktat beendet der
+   * FlowController, eine Testaufnahme endet hier.
+   */
+  private mikrofonAusgefallen(meldung: string): void {
+    this.setError(meldung);
+    if (this.diktat === null) {
+      if (this.dictationActive) {
+        void this.stopDictation();
+      }
+      return;
+    }
+    if (this.aufnahmeBestaetigt) {
+      this.diktat.endeFehlt = true;
+      this.melde({ art: 'mikrofon-weg' });
+    } else {
+      this.melde({ art: 'mikrofon-fehler', meldung });
+    }
   }
 
   /** Registriert die Statusanteile des systemweiten Diktats (FlowController). */
@@ -530,6 +621,9 @@ export class DictationOrchestrator {
   async prepareModels(
     languageOverride?: DictationLanguage,
   ): Promise<{ ok: true } | { ok: false; message: string }> {
+    if (this.istBeschaeftigt) {
+      return { ok: false, message: texte().stt.wechselWaehrendAufnahme };
+    }
     const language = languageOverride ?? (await this.resolveDictationContext()).language;
     const descriptors = [
       whisperDescriptorForLanguage(language, this.modelChoice),
@@ -555,6 +649,10 @@ export class DictationOrchestrator {
       }
     }
     this.deps.logger.info('Alle Modelle vorhanden und verifiziert.');
+    if (this.diktat !== null || this.dictationActive) {
+      // Waehrend des Downloads begann eine Aufnahme; die naechste laedt das Modell.
+      return { ok: true };
+    }
     const started = await this.ensureEngine(language);
     if (!started.ok) {
       return { ok: false, message: started.message };
@@ -653,6 +751,9 @@ export class DictationOrchestrator {
     const required = await this.requiredModelIds();
     if (required.includes(id)) {
       return { ok: false, message: texte().modelle.loeschenGesperrt(modelLabelFor(id)) };
+    }
+    if (this.istBeschaeftigt) {
+      return { ok: false, message: texte().stt.wechselWaehrendAufnahme };
     }
     await this.nacheinander(async () => {
       if (
@@ -773,12 +874,22 @@ export class DictationOrchestrator {
         onVerlust: (sitzung) => {
           this.meldeVerlust(sitzung);
         },
+        onNeustart: () => {
+          this.melde({ art: 'erkennung-neustart' });
+        },
+        onWiederBereit: () => {
+          this.melde({ art: 'erkennung-bereit' });
+        },
+        onRueckstand: (restMs) => {
+          this.melde({ art: 'rueckstand', restMs });
+        },
         onSilence: () => {
           this.deps.logger.debug('VAD: Stille, kein Text erzeugt.');
         },
         onFatal: (message) => {
           this.engineReady = false;
           this.setError(message);
+          this.melde({ art: 'erkennung-ausgefallen' });
         },
       },
       this.deps.logger,
@@ -802,9 +913,19 @@ export class DictationOrchestrator {
 
   private ensureCaptureWindow(): BrowserWindow {
     if (this.captureWindow === null || this.captureWindow.isDestroyed()) {
-      this.captureWindow = createCaptureWindow();
-      this.captureWindow.on('closed', () => {
+      const fenster = createCaptureWindow();
+      this.captureWindow = fenster;
+      fenster.on('closed', () => {
         this.captureWindow = null;
+      });
+      fenster.webContents.on('render-process-gone', () => {
+        this.deps.logger.error('Das Aufnahmefenster ist abgestuerzt.');
+        // Der naechste Start legt ein neues an.
+        fenster.destroy();
+        this.stoppBestaetigt?.();
+        if (this.dictationActive) {
+          this.mikrofonAusgefallen(texte().stt.mikrofonWeg);
+        }
       });
     }
     return this.captureWindow;
@@ -856,7 +977,7 @@ export class DictationOrchestrator {
       this.engine?.beginneSitzung(this.sitzung);
     }
     if (zweck === 'diktat') {
-      this.diktat = { sitzung: this.sitzung, lueckenhaft: false };
+      this.diktat = { sitzung: this.sitzung, lueckenhaft: false, endeFehlt: false };
     }
     this.lastError = null;
 
@@ -888,9 +1009,33 @@ export class DictationOrchestrator {
     }
   }
 
+  /**
+   * Schliesst das Mikrofon und wartet auf den letzten Ton des Aufnahmefensters.
+   * War das Mikrofon nie offen, gibt es keinen.
+   */
+  private async schliesseMikrofonMitRest(): Promise<void> {
+    const fenster = this.captureWindow;
+    if (!this.aufnahmeBestaetigt || fenster === null || fenster.isDestroyed()) {
+      this.schliesseMikrofon();
+      return;
+    }
+    let frist: NodeJS.Timeout | undefined;
+    const bestaetigt = new Promise<void>((erledigt) => {
+      this.stoppBestaetigt = erledigt;
+      frist = setTimeout(() => {
+        this.deps.logger.warn('Das Aufnahmefenster hat den Stopp nicht bestaetigt.');
+        erledigt();
+      }, STOPP_BESTAETIGUNG_MS);
+    });
+    this.schliesseMikrofon();
+    await bestaetigt;
+    clearTimeout(frist);
+    this.stoppBestaetigt = null;
+  }
+
   /** Testaufnahme stoppen und letztes Segment verarbeiten. */
   async stopDictation(): Promise<{ ok: true } | { ok: false; message: string }> {
-    this.schliesseMikrofon();
+    await this.schliesseMikrofonMitRest();
     // Letztes akkumuliertes Segment verarbeiten.
     this.engine?.flush();
     await this.broadcastStatus();
@@ -905,7 +1050,7 @@ export class DictationOrchestrator {
    */
   async stopDictationAndFlush(): Promise<DiktatAbschluss> {
     const diktat = this.diktat;
-    this.schliesseMikrofon();
+    await this.schliesseMikrofonMitRest();
     await this.broadcastStatus();
     const ausgang = (await this.engine?.flushAndWait(STILLSTAND_MS)) ?? 'abgebrochen';
     if (this.diktat === diktat) {
@@ -914,7 +1059,7 @@ export class DictationOrchestrator {
     if (ausgang === 'stillstand') {
       void this.ersetzeEngine();
     }
-    if (ausgang !== 'fertig') {
+    if (ausgang !== 'fertig' || diktat?.endeFehlt === true) {
       return 'ende-fehlt';
     }
     return diktat?.lueckenhaft === true ? 'stueck-fehlt' : 'vollstaendig';

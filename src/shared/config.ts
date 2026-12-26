@@ -165,6 +165,7 @@ export const globalConfigSchema = z
      */
     aufbereitung: z
       .object({
+        zeichensetzung: z.boolean().default(true),
         fuellwoerterEntfernen: z.boolean().default(true),
         // Neuer Schalter, Default AUS. Alte Konfigurationen ohne dieses Feld
         // erhalten damit den sicheren Standard (kein stiller Wortdopplungs-Kollaps).
@@ -185,6 +186,7 @@ export const globalConfigSchema = z
       })
       .loose()
       .default({
+        zeichensetzung: true,
         fuellwoerterEntfernen: true,
         wortdopplungenEntfernen: false,
         sprachkommandos: false,
@@ -221,6 +223,7 @@ export function defaultGlobalConfig(): GlobalConfig {
     modell: 'q5_0',
     modellPfade: {},
     aufbereitung: {
+      zeichensetzung: true,
       fuellwoerterEntfernen: true,
       wortdopplungenEntfernen: false,
       sprachkommandos: false,

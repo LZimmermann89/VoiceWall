@@ -18,7 +18,14 @@ const OVERLAY_CHANNELS = {
   copyLast: 'overlay:copy-last',
 } as const;
 
-const VALID_KINDS = new Set(['recording', 'transcribing', 'done', 'no-speech', 'error']);
+const VALID_KINDS = new Set([
+  'starting',
+  'recording',
+  'transcribing',
+  'done',
+  'no-speech',
+  'error',
+]);
 const VALID_UI_LANGUAGES = new Set(['de', 'en']);
 
 /** Minimale strukturelle Validierung des eingehenden Zustands. */
@@ -26,7 +33,12 @@ function parseState(raw: unknown): OverlayStatePayload | null {
   if (typeof raw !== 'object' || raw === null) {
     return null;
   }
-  const candidate = raw as { kind?: unknown; message?: unknown; uiSprache?: unknown };
+  const candidate = raw as {
+    kind?: unknown;
+    message?: unknown;
+    kopierbar?: unknown;
+    uiSprache?: unknown;
+  };
   if (typeof candidate.kind !== 'string' || !VALID_KINDS.has(candidate.kind)) {
     return null;
   }
@@ -36,7 +48,12 @@ function parseState(raw: unknown): OverlayStatePayload | null {
     typeof candidate.uiSprache === 'string' && VALID_UI_LANGUAGES.has(candidate.uiSprache)
       ? (candidate.uiSprache as 'de' | 'en')
       : 'de';
-  return { kind: candidate.kind as OverlayStatePayload['kind'], message, uiSprache };
+  return {
+    kind: candidate.kind as OverlayStatePayload['kind'],
+    message,
+    kopierbar: candidate.kopierbar !== false,
+    uiSprache,
+  };
 }
 
 const bridge: VoiceWallOverlayBridge = {

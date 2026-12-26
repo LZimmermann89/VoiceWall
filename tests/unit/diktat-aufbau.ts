@@ -12,6 +12,7 @@ import { GlobalConfigWriter } from '../../src/main/config/config-writer';
 import { DictationFlowController } from '../../src/main/dictation/flow-controller';
 import type { Logger } from '../../src/main/log/logger';
 import { ALL_MODEL_DESCRIPTORS } from '../../src/main/model/model-catalog';
+import type { VordergrundAbfrage } from '../../src/main/paste/vordergrund';
 import type { CompanyManager } from '../../src/main/storage/companies';
 import { DictationOrchestrator } from '../../src/main/stt/orchestrator';
 import { defaultGlobalConfig } from '../../src/shared/config';
@@ -45,7 +46,11 @@ async function legeModelleAn(ordner: string): Promise<void> {
 }
 
 export async function baueDiktat(
-  vorgaben: { notizKuerzel?: string; companies?: CompanyManager } = {},
+  vorgaben: {
+    notizKuerzel?: string;
+    companies?: CompanyManager;
+    vordergrund?: VordergrundAbfrage;
+  } = {},
 ): Promise<DiktatAufbau> {
   const ordner = await mkdtemp(join(tmpdir(), 'voicewall-diktat-'));
   await legeModelleAn(ordner);
@@ -77,6 +82,7 @@ export async function baueDiktat(
     configWriter: new GlobalConfigWriter({ userDataPath: ordner, logger }),
     orchestrator,
     companies: vorgaben.companies ?? null,
+    vordergrund: vorgaben.vordergrund ?? null,
     openMainWindow: () => undefined,
     quitApp: () => undefined,
     enableTestIpc: false,

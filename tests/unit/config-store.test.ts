@@ -2,7 +2,7 @@
  * Unit-Tests des Konfig-Stores: Defaults bei fehlender/kaputter Datei,
  * Roundtrip, Erhalt unbekannter Felder (Kompatibilitaet) und Datei-Rechte.
  */
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -47,6 +47,37 @@ describe('config-store', () => {
     expect((await readGlobalConfig(dir, silentLogger)).hotkey.accelerator).toBe(
       DEFAULT_HOTKEY_ACCELERATOR,
     );
+  });
+
+  it('behaelt bei einer teilweise unbrauchbaren Datei alles, was noch gilt', async () => {
+    const heil = { ...defaultGlobalConfig(), uiSprache: 'en' as const, diktatAutoSpeichern: false };
+    const kaputt = JSON.stringify({
+      ...heil,
+      firmen: ['/Users/test/Firma A', 17],
+      hotkey: { accelerator: 'D' },
+    });
+    await writeFile(join(dir, 'config.json'), kaputt);
+    let gemeldet = 0;
+    const config = await readGlobalConfig(dir, silentLogger, () => {
+      gemeldet += 1;
+    });
+    expect(gemeldet).toBe(1);
+    expect(config.uiSprache).toBe('en');
+    expect(config.diktatAutoSpeichern).toBe(false);
+    expect(config.firmen).toEqual(['/Users/test/Firma A']);
+    expect(config.hotkey.accelerator).toBe(DEFAULT_HOTKEY_ACCELERATOR);
+    // Das Original liegt daneben, auch nach dem naechsten Schreiben.
+    await writeGlobalConfig(dir, config);
+    expect(await readFile(join(dir, 'config.beschaedigt.json'), 'utf8')).toBe(kaputt);
+    await readGlobalConfig(dir, silentLogger, () => {
+      gemeldet += 1;
+    });
+    expect(gemeldet, 'danach ist alles in Ordnung').toBe(1);
+  });
+
+  it('schreibt ganz oder gar nicht: keine Reste neben der Datei', async () => {
+    await writeGlobalConfig(dir, defaultGlobalConfig());
+    expect((await readdir(dir)).filter((name) => name.includes('voicewall-tmp'))).toEqual([]);
   });
 
   it('Roundtrip erhaelt Werte und unbekannte Felder (0600-Rechte)', async () => {

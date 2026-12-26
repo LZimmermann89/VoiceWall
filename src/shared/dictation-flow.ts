@@ -22,6 +22,12 @@
 
 export type DictationFlowState = 'idle' | 'recording' | 'transcribing' | 'delivering';
 
+/**
+ * Was einem Diktat fehlt: das Ende, ein Stueck mittendrin oder alles, seit das
+ * Mikrofon weggefallen ist.
+ */
+export type Luecke = 'ende' | 'stueck' | 'mikrofon';
+
 export type DictationFlowEvent =
   /** Hotkey gedrueckt (Toggle). */
   | 'toggle'
@@ -29,7 +35,7 @@ export type DictationFlowEvent =
   | 'flush-complete'
   /** Zustellung (Clipboard + Paste) abgeschlossen, egal ob erfolgreich. */
   | 'delivery-complete'
-  /** Abbruch (Sperrbildschirm, Suspend, Nutzer will nicht laenger warten). */
+  /** Abbruch (Nutzer will nicht laenger warten, Sperre vor dem ersten Ton). */
   | 'cancel';
 
 export type DictationFlowAction =

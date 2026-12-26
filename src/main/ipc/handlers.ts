@@ -33,7 +33,13 @@ export function collectSystemInfo(): SystemInfo {
     arch: process.arch,
     cpuKerne,
     ramGb,
-    fp16Erlaubt: ramGb >= FP16_MIN_RAM_GB && cpuKerne >= FP16_MIN_CPU_CORES,
+    // Nur Apple-Prozessoren rechnen das grosse Modell auf der Grafikeinheit;
+    // auf allen anderen Rechnern liefe es auf dem Prozessor, also zu langsam.
+    fp16Erlaubt:
+      process.platform === 'darwin' &&
+      process.arch === 'arm64' &&
+      ramGb >= FP16_MIN_RAM_GB &&
+      cpuKerne >= FP16_MIN_CPU_CORES,
     // Zur Buildzeit eingebettete App-Version (electron-vite define aus
     // package.json). BEWUSST nicht app.getVersion(): das liefert im
     // Dev-Modus die Electron-Version (z. B. "43.0.0") statt der App-Version.

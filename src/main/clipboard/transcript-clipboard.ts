@@ -2,9 +2,8 @@
  * Clipboard-Sequenz der Diktat-Zustellung (Datenschutzmassnahme).
  *
  * Ablauf:
- *  (a) Bisherigen Zwischenablage-Inhalt sichern (nur Text-Repraesentation,
- *      ausschliesslich im RAM; Bilder/Dateien gehen bei Wiederherstellung
- *      verloren, das ist die dokumentierte Grenze).
+ *  (a) Bisherigen Zwischenablage-Inhalt merken, auch Bilder und Formatierung,
+ *      ausschliesslich im RAM (siehe zwischenablage.ts).
  *  (b) Transkript per writeText in die Zwischenablage schreiben.
  *  (c) Auto-Paste ausloesen (injizierte Funktion; der Aufrufer entscheidet
  *      vorher ueber Accessibility/Adapter).
@@ -39,10 +38,12 @@
  */
 import type { Result } from '../../shared/result';
 
-/** Schmale, mockbare Sicht auf die System-Zwischenablage (nur Text). */
+/** Schmale, mockbare Sicht auf die System-Zwischenablage. */
 export interface ClipboardLike {
   readText(): Promise<string>;
   writeText(text: string): Promise<void>;
+  /** Merkt den ganzen Inhalt; der Rueckgabewert schreibt ihn zurueck. */
+  merke(): Promise<() => Promise<void>>;
 }
 
 export interface ClipboardSequenceOptions {
@@ -91,8 +92,8 @@ export async function runClipboardSequence(
   options: ClipboardSequenceOptions,
   deps: ClipboardSequenceDeps,
 ): Promise<ClipboardSequenceResult> {
-  // (a) Alten Inhalt sichern (Text-Repraesentation, RAM-only).
-  const previousText = await deps.clipboard.readText();
+  // (a) Alten Inhalt merken (RAM-only), nur wenn er auch zurueckkommt.
+  const schreibeZurueck = options.restorePrevious ? await deps.clipboard.merke() : null;
 
   // (b) Transkript in die Zwischenablage. Einziger Datenweg des Textes; das
   // Einfuegen darf erst beginnen, wenn das Schreiben abgeschlossen ist.
@@ -106,7 +107,7 @@ export async function runClipboardSequence(
       // Resilienz-Primaerpfad: Text bleibt in der Zwischenablage verfuegbar.
       return 'skipped-no-paste';
     }
-    if (!options.restorePrevious) {
+    if (schreibeZurueck === null) {
       // Bewusste Nutzerentscheidung: Transkript bleibt liegen (Opt-out der
       // Datenschutzmassnahme).
       return 'disabled';
@@ -116,7 +117,7 @@ export async function runClipboardSequence(
     if ((await deps.clipboard.readText()) !== transcript) {
       return 'skipped-user-copied';
     }
-    await deps.clipboard.writeText(previousText);
+    await schreibeZurueck();
     return 'restored';
   })();
 

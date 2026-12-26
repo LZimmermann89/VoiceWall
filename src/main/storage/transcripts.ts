@@ -60,6 +60,8 @@ export interface TranscriptInput {
   readonly zielApp?: string;
   /** Beleg der Textaufbereitung: angewandte Ersetzungen, formatiert. */
   readonly ersetzungen?: readonly string[];
+  /** Was am Text fehlt. */
+  readonly hinweis?: string;
 }
 
 export interface TranscriptRecord {
@@ -139,6 +141,9 @@ export function transcriptMetaToFrontMatter(meta: TranscriptMeta): FlatFrontMatt
   if (meta.ersetzungen !== undefined) {
     entries['ersetzungen'] = meta.ersetzungen;
   }
+  if (meta.hinweis !== undefined) {
+    entries['hinweis'] = meta.hinweis;
+  }
   entries['version'] = meta.version;
   return entries;
 }
@@ -197,6 +202,7 @@ export async function createTranscript(
     ...(input.ersetzungen === undefined || input.ersetzungen.length === 0
       ? {}
       : { ersetzungen: [...input.ersetzungen] }),
+    ...(input.hinweis === undefined ? {} : { hinweis: input.hinweis }),
     version: 1,
   };
   const checked = transcriptMetaSchema.safeParse(meta);

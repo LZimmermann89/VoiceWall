@@ -92,7 +92,7 @@ const fortschritt = new Fortschrittsmelder(
     return (user + system) / 1000;
   },
   () => {
-    send({ type: 'fortschritt' });
+    send({ type: 'fortschritt', restMs: state?.puffer.rueckstandMs() ?? 0 });
   },
 );
 

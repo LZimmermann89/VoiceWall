@@ -30,9 +30,17 @@ echter Windows-Hardware aus, Testberichte sind willkommen (siehe
   als Resilienzpfad: der Text geht nie verloren. Die Zwischenablage wird
   nach dem Einfügen wieder auf ihren vorherigen Inhalt zurückgesetzt
   (abschaltbar); hat der Nutzer zwischenzeitlich selbst etwas kopiert,
-  bleibt sein Inhalt unangetastet. Sperrt sich der Rechner oder geht er
-  in den Ruhezustand, bricht ein laufendes Diktat ab und das Audio wird
-  verworfen, statt noch verschriftet zu werden.
+  bleibt sein Inhalt unangetastet. Auch Bilder und formatierter Text
+  kommen zurück.
+- **Kein Diktat geht unterwegs verloren:** „Ich höre zu“ erscheint erst,
+  wenn das Mikrofon wirklich aufnimmt; fällt es aus oder ist es stumm,
+  sagt das Overlay es sofort. Während eines Diktats sperrt sich der
+  Rechner nicht von selbst. Sperren Sie ihn, geht das Mikrofon aus; das
+  bis dahin Gesprochene wird noch erkannt, gespeichert und liegt nach dem
+  Entsperren in der Zwischenablage. Arbeiten Sie nach einer langen
+  Erkennung schon in einem anderen Programm, fügt VoiceWall dort nichts
+  ein, der Text wartet in der Zwischenablage. Beenden mitten im Diktat
+  fragt nach. Fehlt trotz allem ein Stück, steht das im Diktat selbst.
 - **Mail diktieren:** Beginnt das Diktat mit „Verfasse eine Mail an Lars
   mit folgendem Text: …", wird der Name im Kontaktverzeichnis der Firma
   nachgeschlagen und ein fertiges Verfassen-Fenster im
@@ -42,7 +50,10 @@ echter Windows-Hardware aus, Testberichte sind willkommen (siehe
   dem Verzeichnis**, nie aus dem Gesprochenen: eine falsch verstandene
   Adresse wäre eine Mail an einen Fremden. Ist der Name unbekannt oder
   mehrdeutig, passiert nichts außer einer Meldung, und der Text bleibt in
-  der Zwischenablage. Das Verzeichnis liegt auditierbar im Firmenordner
+  der Zwischenablage. Ist der Text zu lang für die Übergabe an das
+  Mailprogramm, öffnet die Mail ohne ihn; er liegt dann vollständig in der
+  Zwischenablage, und VoiceWall bittet Sie, ihn einzufügen. Das
+  Verzeichnis liegt auditierbar im Firmenordner
   (`.voicewall/kontakte.json`), bewusst getrennt vom Fach-Wörterbuch, weil
   es personenbezogene Daten sind. Standardmäßig aus.
   Die Liste lässt sich in der App direkt bearbeiten, und für größere
@@ -122,8 +133,9 @@ echter Windows-Hardware aus, Testberichte sind willkommen (siehe
   Wörterbuch (`.voicewall/vokabular.json`) mit Begriffen als lokalem
   Erkennungs-Kontext und deterministischer Ersetzungsliste für häufige
   Fehltranskriptionen, dazu rein regelbasierte Aufbereitung
-  (Interpunktions-Nachschärfung, abschaltbarer Füllwörter-Filter,
-  optionale Sprachkommandos) ohne Modell und ohne externen Aufruf.
+  (Zeichensetzung, Füllwörter-Filter, optionale Sprachkommandos) ohne
+  Modell und ohne externen Aufruf. Jede Regel hat ihren Schalter; sind
+  alle aus, bleibt der Text, wie die Erkennung ihn geliefert hat.
   Tatsächlich angewandte Ersetzungen werden je Diktat im
   Front-Matter-Beleg vermerkt und in der Detailansicht angezeigt:
   Beleg statt Behauptung bis in die Textaufbereitung.
@@ -249,8 +261,8 @@ Details zum Meldeweg für Schwachstellen: `SECURITY.md`.
   laufende Ziel-Apps kann systembedingt nicht automatisch eingefügt
   werden (UIPI), der Kopieren-Knopf greift.
 - **Ressourcen:** rund 3 GB freier Plattenplatz (App, Node-Runtime,
-  Modelle); Standardmodell Q5_0 läuft ab 8 GB RAM, fp16 wird ab 16 GB
-  RAM und 6 Kernen angeboten.
+  Modelle); Standardmodell Q5_0 läuft ab 8 GB RAM, fp16 wird auf
+  Macs mit Apple-Prozessor ab 16 GB RAM und 6 Kernen angeboten.
 - **Selbst-Installation und Entwicklung:** Node.js 26 (siehe `.nvmrc`,
   `engines` gepinnt), npm 11. Bezugsquelle siehe Installation. Nur die
   Vor-Ort-Installation mit vorbereitetem Vendor-Stand kommt ohne
@@ -327,10 +339,13 @@ Dieser Weg läuft beim Kunden komplett offline und braucht dort kein
 vorinstalliertes Node. Vorab wird auf einer Maschine mit Internet und
 Node 26 ein Vendor-Stand vorbereitet (`node scripts/prepare-vendor.mjs`):
 portables Node, npm-Cache, Electron-Binary und Modelle, alle
-SHA-256-verankert in `install/lib/checksums.json`. Beim Kunden nutzt
-dasselbe Setup-Skript dann die portable Node-Runtime aus `vendor/`,
-`npm ci` läuft offline gegen den Vendor-Cache, die Modelle werden
-verifiziert kopiert.
+SHA-256-verankert in `install/lib/checksums.json`. Für einen anderen
+Rechnertyp nennt `--platform` das Ziel, etwa `--platform win32-x64` auf
+einem Mac; das Skript probt die Installation am Ende selbst ohne Netz.
+Beim Kunden nutzt dasselbe Setup-Skript dann die portable Node-Runtime
+aus `vendor/`, `npm ci` läuft offline gegen den Vendor-Cache, die Modelle
+werden verifiziert kopiert. Ein Vendor-Stand gilt für genau die Fassung,
+mit der er erzeugt wurde: nach jedem Update neu erzeugen.
 
 ### Deinstallation
 
@@ -351,6 +366,7 @@ npm run lint         # ESLint inkl. Modulgrenzen, 0 Warnungen erlaubt
 npm run format:check # Prettier-Prüfung
 npm run test         # Unit-Tests (Vitest)
 npm run test:e2e     # E2E gegen die gebaute App (vorher npm run build)
+npm run wer          # Langes Diktat gegen die echten Modelle (nur Mac), vor jedem Release
 npm run audit        # npm audit, Gate ab Schweregrad high
 npm run sbom         # CycloneDX-SBOM nach sbom.cdx.json
 ```

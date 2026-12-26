@@ -37,6 +37,8 @@ import {
   BACKUP_HINWEISE_DOKUMENT,
   BACKUP_KLARTEXT_WARNUNG,
 } from '../backup-hinweise';
+import { minutenUndSekunden } from '../dauer';
+import type { Luecke } from '../dictation-flow';
 import { NETZWERK_SELBSTTEST_DOKUMENT, NETZWERK_SELBSTTEST_PROBEN } from '../selbsttest';
 
 export const de = {
@@ -176,7 +178,7 @@ export const de = {
       fp16Beschreibung: (groesse: string): string =>
         `Für starke Rechner; höhere Genauigkeit bei längerer Rechenzeit. ${groesse}.`,
       fp16Gesperrt:
-        'Für diesen Rechner nicht empfohlen (benötigt mindestens 16 GB RAM und 6 Kerne); Auswahl deaktiviert.',
+        'Für diesen Rechner nicht empfohlen (benötigt einen Mac mit Apple-Prozessor, mindestens 16 GB RAM und 6 Kerne); Auswahl deaktiviert.',
       statusVorhanden: 'vorhanden und verifiziert',
       statusFehlt: (groesse: string): string => `noch nicht geladen · ${groesse}`,
       vadHinweis: (groesse: string, vorhanden: boolean): string =>
@@ -423,6 +425,8 @@ export const de = {
     abschnittWoerterbuch: 'Wörterbuch und Aufbereitung',
     woerterbuchHinweis:
       'Alles hier ist reine, lokale Regelverarbeitung: kein Sprachmodell, kein externer Aufruf. Jede Regel ist deterministisch und nachvollziehbar.',
+    zeichensetzungLabel:
+      'Zeichensetzung nachbessern: Leerzeichen nach Satzzeichen und Großschreibung nach Satzenden. Abkürzungen wie "Dr.", "gem." oder "max." bleiben unangetastet. Standardmäßig an.',
     fuellwoerterLabel:
       'Füllwörter entfernen: eigenständige "äh", "ähm", "öhm", "hm". Konservativ und inhaltsschonend.',
     wortdopplungenLabel:
@@ -684,6 +688,8 @@ export const de = {
   },
 
   overlay: {
+    /** Mikrofon und Erkennung gehen noch auf: Hier ist es zu früh zum Losreden. */
+    starting: 'Einen Moment ...',
     recording: 'Ich höre zu ...',
     transcribing: 'Transkribiere ...',
     done: 'Text eingefügt.',
@@ -727,6 +733,12 @@ export const de = {
       modelleFehlenDeutsch:
         'Die Modelle fehlen. Bitte zuerst den einmaligen Modell-Download im Einrichtungs-Assistenten ausführen.',
       engineNichtVerfuegbar: 'Engine nicht verfügbar.',
+      diktatLaeuft:
+        'Gerade läuft ein Diktat. Bitte zuerst das Diktat mit dem Tastenkürzel beenden.',
+      wechselWaehrendAufnahme:
+        'Während einer Aufnahme lässt sich das Sprachmodell nicht wechseln. Bitte zuerst das Diktat beenden.',
+      mikrofonWeg:
+        'Das Mikrofon ist während der Aufnahme weggefallen. Bitte den Anschluss prüfen und neu diktieren.',
       /** Fehlertext des Capture-Fensters; das Detail liefert getUserMedia. */
       mikrofonZugriffFehler: (detail: string): string =>
         `Der Mikrofonzugriff ist fehlgeschlagen (${detail}). Bitte prüfen, ob ein Mikrofon angeschlossen ist und VoiceWall Zugriff hat.`,
@@ -757,20 +769,51 @@ export const de = {
       /** Stopp oder Abbruch, bevor das Mikrofon offen war (auch im Overlay). */
       nichtsAufgenommen: 'Abgebrochen. Es wurde nichts aufgenommen.',
       /** Die Erkennung dauert nach dem Stopp länger (Overlay, höchstens drei Zeilen). */
-      overlayErkennungDauert:
-        'Die Erkennung läuft noch. Zum Abbrechen das Tastenkürzel erneut drücken.',
+      overlayErkennungDauert: (offeneSekunden: number | null): string =>
+        `${
+          offeneSekunden === null || offeneSekunden === 0
+            ? 'Die Erkennung läuft noch.'
+            : `Noch ${minutenUndSekunden(offeneSekunden)} Minuten Ton zu erkennen.`
+        } Zum Abbrechen das Tastenkürzel erneut drücken.`,
+      /** Absturz der Erkennung während der Aufnahme, sofort im Overlay. */
+      overlayErkennungNeustart:
+        'Die Erkennung startet neu. Bitte kurz warten, ein Stück fehlt schon.',
+      overlayErkennungWiederDa: 'Ich höre wieder zu. Das Stück davor fehlt im Text.',
+      /** Der Rechner war weg: Der Text wird nie nachträglich eingefügt. */
+      overlayNurBewahrt: (grund: 'gesperrt' | 'ruhezustand'): string =>
+        `${
+          grund === 'gesperrt' ? 'Der Rechner war gesperrt.' : 'Der Rechner hat geschlafen.'
+        } Der Text liegt in der Zwischenablage.`,
+      overlayZielGewechselt:
+        'Sie arbeiten inzwischen in einem anderen Programm. Der Text liegt in der Zwischenablage.',
+      nichtGespeichert: (grund: string): string => `Der Text ist nicht gespeichert. ${grund}`,
+      /** Vermerk in der gespeicherten Datei, wenn am Text etwas fehlt. */
+      dateiHinweis: (luecke: Luecke | 'abgebrochen'): string =>
+        ({
+          ende: 'Das Ende des Diktats fehlt.',
+          stueck: 'Im Diktat fehlt ein Stück.',
+          mikrofon: 'Das Ende fehlt, das Mikrofon ist weggefallen.',
+          abgebrochen: 'Das Ende fehlt, die Erkennung wurde abgebrochen.',
+        })[luecke],
       overlayErkennungAbgebrochen: 'Abgebrochen. Den erkannten Teil gibt es über Kopieren.',
       overlayNichtsErkannt: 'Die Erkennung wurde nicht fertig. Bitte neu diktieren.',
       /** Am Text fehlt etwas: Kurzfassung im Overlay, Langfassung im Hauptfenster. */
-      overlayUnvollstaendig: (endeFehlt: boolean): string =>
-        endeFehlt
-          ? 'Das Ende des Diktats fehlt. Bitte den Text prüfen.'
-          : 'Im Diktat fehlt ein Stück. Bitte den Text prüfen.',
-      unvollstaendig: (endeFehlt: boolean): string =>
+      overlayUnvollstaendig: (luecke: Luecke): string =>
         `${
-          endeFehlt
-            ? 'Das Ende des Diktats fehlt: Die Erkennung ist stehen geblieben oder abgestürzt.'
-            : 'Im Diktat fehlt ein Stück: Ein Abschnitt ließ sich nicht erkennen.'
+          {
+            ende: 'Das Ende des Diktats fehlt.',
+            stueck: 'Im Diktat fehlt ein Stück.',
+            mikrofon: 'Das Mikrofon ist weggefallen, das Ende fehlt.',
+          }[luecke]
+        } Bitte den Text prüfen.`,
+      unvollstaendig: (luecke: Luecke): string =>
+        `${
+          {
+            ende: 'Das Ende des Diktats fehlt: Die Erkennung ist stehen geblieben oder abgestürzt.',
+            stueck: 'Im Diktat fehlt ein Stück: Ein Abschnitt ließ sich nicht erkennen.',
+            mikrofon:
+              'Das Ende des Diktats fehlt: Das Mikrofon ist während der Aufnahme weggefallen.',
+          }[luecke]
         } Was erkannt wurde, steht unter "Diktat" und lässt sich dort kopieren. Bitte den Text prüfen und den fehlenden Teil neu diktieren.`,
       kopierenFehlgeschlagen: 'Kopieren fehlgeschlagen. Der Text steht im VoiceWall-Fenster.',
       notizHotkeyWieDiktat:
@@ -1048,6 +1091,8 @@ export const de = {
         'Excel: „Speichern unter" und als CSV UTF-8 ablegen, dann hier importieren. Semikolon und Komma werden beide erkannt, ebenso Umlaute aus älteren Excel-Fassungen. Ein Import ersetzt nichts: gleiche Namen werden aktualisiert, neue kommen hinzu.',
       overlayVorbereitet: (name: string): string =>
         `Mail an ${name} vorbereitet. Bitte prüfen und senden.`,
+      overlayTextEinfuegen: (name: string): string =>
+        `Mail an ${name} geöffnet. Der lange Text liegt in der Zwischenablage, bitte einfügen.`,
     },
 
     woerterbuch: {
@@ -1135,6 +1180,18 @@ export const de = {
       fensterOeffnen: 'VoiceWall öffnen',
       beenden: 'VoiceWall beenden',
       tooltipAufnahme: 'VoiceWall: Aufnahme läuft',
+    },
+
+    // config-store.ts: Einstellungsdatei nicht oder nur teilweise lesbar
+    einstellungenBeschaedigt:
+      'Die Einstellungen waren beschädigt. Was noch lesbar war, gilt weiter; die alte Datei liegt als config.beschaedigt.json daneben. Bitte Firmenliste und Tastenkürzel prüfen.',
+
+    // index.ts: Rückfrage beim Beenden mitten in einem Diktat
+    beenden: {
+      meldung: 'Ein Diktat ist noch nicht fertig.',
+      detail: 'Wenn Sie VoiceWall jetzt beenden, geht der Text verloren.',
+      fertigstellen: 'Diktat fertigstellen',
+      verwerfen: 'Verwerfen und beenden',
     },
 
     // ipc/handlers.ts

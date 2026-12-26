@@ -47,16 +47,40 @@ Auditier-Hinweise:
   das entsprechende TCC-Recht (`kTCCServiceListenEvent`) wird nie angefragt.
   Der globale Hotkey läuft über Electrons `globalShortcut`, das nur die EINE
   registrierte Kombination gemeldet bekommt, keine sonstigen Tastendrücke.
-- **Kein Auslesen anderer Apps:** Keine Fensterinhalte, keine UI-Elemente,
-  kein Screen-Reading. Es wird ausschließlich ein Tastendruck gesendet, nie
-  etwas abgefragt.
-- **Keine Steuerung anderer Apps** über das Einfügen hinaus: kein Klicken,
+- **Kein Auslesen anderer Apps:** Keine Fensterinhalte, keine Fenstertitel,
+  keine UI-Elemente, kein Screen-Reading.
+- **Keine Bedienung anderer Apps** über das Einfügen hinaus: kein Klicken,
   kein Navigieren, keine weiteren keystrokes.
 - **Kein Netzwerkbezug:** Der Paste-Pfad (wie die gesamte App zur Laufzeit)
   löst keinen externen Request aus.
 
 Wer das nachprüfen will: `grep -rn "osascript\|keystroke" src/` liefert genau
 die eine Stelle in `paste/macos.ts` (plus Dokumentation und Tests).
+
+## Was VoiceWall außerdem mit anderen Programmen zu tun hat
+
+Beides braucht die Bedienungshilfen-Freigabe nicht:
+
+- **Zielanwendung ansagen** (ab Werk aus, `src/main/paste/ziel-aktivierung.ts`):
+  Nennen Sie am Ende des Diktats ein Programm, sieht VoiceWall mit `pgrep -x`
+  nach, ob es läuft, und holt es mit `open -a` nach vorn. Ein zweiter
+  Schalter erlaubt, es dabei zu starten. Die Namen kommen aus einer festen
+  Liste im Quellcode, nie aus dem Diktat.
+- **Welches Programm ist vorn?** (`src/main/paste/vordergrund.ts`): Beim
+  Stopp und nach einer langen Erkennung fragt VoiceWall mit `lsappinfo front`
+  die laufende Nummer des vordersten Programms ab und vergleicht beide. So
+  landet der Text nicht in einem Programm, zu dem Sie inzwischen gewechselt
+  sind. Der Name des Programms wird weder gelesen noch protokolliert.
+
+## Die zweite Rückfrage von macOS: „Automation“
+
+Beim ersten automatischen Einfügen fragt macOS zusätzlich, ob VoiceWall
+„System Events“ steuern darf (Systemeinstellungen, Datenschutz und
+Sicherheit, Automation; TCC-Dienst `kTCCServiceAppleEvents`). „System
+Events“ ist das Hilfsprogramm von Apple, das den Tastendruck Cmd+V
+ausführt; gesendet wird genau das AppleScript von oben. Lehnen Sie ab,
+fügt VoiceWall nicht mehr selbst ein. Der Text liegt dann in der
+Zwischenablage, und die Freigabe lässt sich an derselben Stelle nachholen.
 
 ## Bekannte TCC-Grenze: Die Freigabe hängt an der Signatur-Identität (cdhash)
 

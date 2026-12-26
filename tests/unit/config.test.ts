@@ -138,9 +138,10 @@ describe('globalConfigSchema: UI-Sprache', () => {
 });
 
 describe('globalConfigSchema: Aufbereitung (Stufe 1)', () => {
-  it('hat die Default-Schalter Fuellwoerter AN, Wortdopplungen AUS, Sprachkommandos AUS', () => {
+  it('hat die Default-Schalter Zeichensetzung und Fuellwoerter AN, Wortdopplungen AUS, Sprachkommandos AUS', () => {
     const config = defaultGlobalConfig();
     expect(config.aufbereitung).toEqual({
+      zeichensetzung: true,
       fuellwoerterEntfernen: true,
       wortdopplungenEntfernen: false,
       sprachkommandos: false,
@@ -157,6 +158,7 @@ describe('globalConfigSchema: Aufbereitung (Stufe 1)', () => {
     expect(parsed.success).toBe(true);
     if (parsed.success) {
       expect(parsed.data.aufbereitung).toEqual({
+        zeichensetzung: true,
         fuellwoerterEntfernen: true,
         wortdopplungenEntfernen: false,
         sprachkommandos: false,

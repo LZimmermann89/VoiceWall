@@ -72,9 +72,9 @@ mac:
     # Deutscher TCC-Text (resources/Info.plist.additions): ohne diesen Key
     # schlaegt getUserMedia auf macOS still fehl.
     NSMicrophoneUsageDescription: >-
-      VoiceWall nutzt das Mikrofon ausschliesslich lokal auf diesem Rechner
-      fuer die Umwandlung Ihrer Sprache in Text. Es werden keine Audiodaten
-      gespeichert oder an einen Server uebertragen.
+      VoiceWall nutzt das Mikrofon ausschließlich lokal auf diesem Rechner
+      für die Umwandlung Ihrer Sprache in Text. Es werden keine Audiodaten
+      gespeichert oder an einen Server übertragen.
 
 win:
   target:

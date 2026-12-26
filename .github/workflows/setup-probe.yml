@@ -1,0 +1,99 @@
+name: Setup-Probe
+
+# Faehrt die Setup-Skripte auf frischen Rechnern ganz durch, so wie sie ein
+# Nutzer startet: unter Windows mit Windows PowerShell 5.1 (die bringt jedes
+# Windows mit; "pwsh" ist eine andere Sprache mit anderem Fehlerverhalten).
+# Erst ueber das Internet, dann noch einmal aus einem Vendor-Stand ohne Netz.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - '**'
+    paths:
+      - 'install/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'electron-builder.yml'
+      - '.github/workflows/setup-probe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        # Dieselben Schalter wie in install/voicewall-setup.cmd.
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Setup ueber das Internet
+        run: |
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw "Nicht Windows PowerShell 5.1: $($PSVersionTable.PSVersion)" }
+          & .\install\voicewall-setup.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: App laeuft, Stueckliste ist gueltiges JSON
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-Process -Name VoiceWall | Out-Null
+          if (-not (Test-Path "$env:APPDATA\voicewall\app-ready.json")) { throw 'Die App hat sich nicht bereit gemeldet.' }
+          $Sbom = Get-ChildItem "$env:USERPROFILE\.voicewall\logs\sbom-*.json" | Select-Object -First 1
+          node -e "const s=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); if(s.components.length<100) process.exit(1); console.log(s.components.length+' Bausteine')" $Sbom.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Die Stueckliste ist unbrauchbar.' }
+          Get-Process -Name VoiceWall | Stop-Process -Force
+
+      - name: Vendor-Stand erzeugen und Setup daraus ohne Netz
+        run: |
+          node scripts/prepare-vendor.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -Recurse -Force node_modules, dist, "$env:USERPROFILE\.voicewall"
+          & .\install\voicewall-setup.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $Log = Get-Content -Raw -Encoding UTF8 (Get-ChildItem "$env:USERPROFILE\.voicewall\logs\install-*.log" | Select-Object -Last 1).FullName
+          if ($Log -notmatch 'Vendor-Cache gefunden' -or $Log -match 'weiter ueber das Internet') { throw 'Der Vendor-Stand wurde nicht benutzt.' }
+
+      - name: Protokolle
+        if: always()
+        run: Get-ChildItem "$env:USERPROFILE\.voicewall\logs\install-*.log" | ForEach-Object { Get-Content -Encoding UTF8 $_.FullName -Tail 120 }
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Setup ueber das Internet
+        run: bash install/voicewall-setup.sh
+
+      - name: App laeuft
+        run: |
+          set -euo pipefail
+          test -f "$HOME/Library/Application Support/voicewall/app-ready.json"
+          pkill -f 'VoiceWall.app/Contents/MacOS'
+
+      - name: Vendor-Stand erzeugen und Setup daraus ohne Netz
+        run: |
+          set -euo pipefail
+          node scripts/prepare-vendor.mjs
+          rm -r node_modules dist "$HOME/.voicewall"
+          bash install/voicewall-setup.sh | tee setup.txt
+          grep -q 'Vendor-Cache gefunden' setup.txt
+          ! grep -q 'weiter ueber das Internet' setup.txt
+
+      - name: Protokolle
+        if: always()
+        run: tail -n 120 "$HOME"/.voicewall/logs/install-*.log

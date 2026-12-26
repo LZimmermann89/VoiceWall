@@ -81,6 +81,8 @@ export const transcriptMetaSchema = z.object({
    * Regel gegriffen hat; Bestandsdiktate ohne Feld bleiben gueltig.
    */
   ersetzungen: z.array(z.string().min(1).max(200)).max(200).optional(),
+  /** Was am Text fehlt, z. B. nach einem Abbruch. Fehlt bei vollstaendigen Diktaten. */
+  hinweis: z.string().min(1).max(200).optional(),
   version: z.number().int().min(1),
 });
 export type TranscriptMeta = z.infer<typeof transcriptMetaSchema>;

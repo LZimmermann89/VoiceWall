@@ -13,10 +13,9 @@
  *      vendor/node-runtime/, SHA-256 wird zusaetzlich in
  *      install/lib/checksums.json eingetragen (der Anker, gegen den das
  *      Setup-Skript beim Kunden prueft).
- *   2. npm-Cache fuellen: `npm ci --cache vendor/npm-cache` in einem
- *      Staging-Verzeichnis (fuellt den Cache fuer die aktuelle Plattform)
- *      plus explizites `npm cache add` des plattformrichtigen
- *      @fugood-Whisper-Subpakets der ZIELplattform (Cross-Vendoring).
+ *   2. npm-Cache fuellen: `npm ci` fuer die ZIELplattform in einem
+ *      Staging-Verzeichnis, danach dieselbe Installation ohne Netz als
+ *      Gegenprobe. Dazu das Electron-Binary der Zielplattform.
  *   3. Modelle aus dem lokalen Modell-Ordner (App-Support) nach
  *      vendor/models/ kopieren und gegen resources/model-manifest.json
  *      verifizieren.
@@ -28,7 +27,7 @@
  */
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import {
   copyFileSync,
   cpSync,
@@ -40,6 +39,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -163,46 +163,45 @@ try {
       copyFileSync(source, join(staging, file));
     }
   }
-  console.log('Fuelle npm-Cache (npm ci im Staging-Verzeichnis) ...');
-  execFileSync('npm', ['ci', '--cache', cacheDir, '--no-audit', '--no-fund'], {
-    cwd: staging,
-    stdio: 'inherit',
-  });
-
-  // Cross-Vendoring: das plattformrichtige Whisper-Subpaket der ZIELplattform
-  // explizit in den Cache legen (npm ci auf dieser Maschine zieht nur die
-  // eigene Plattform).
-  const addonVersion = JSON.parse(
-    readFileSync(
-      join(projectRoot, 'node_modules', '@fugood', 'whisper.node', 'package.json'),
-      'utf8',
-    ),
-  ).version;
-  const targetSubpackage = `@fugood/node-whisper-${platform}@${addonVersion}`;
-  console.log(`Lege ${targetSubpackage} in den Cache (Zielplattform) ...`);
-  execFileSync('npm', ['cache', 'add', targetSubpackage, '--cache', cacheDir], {
-    cwd: staging,
-    stdio: 'inherit',
-  });
-  console.log(`OK: npm-Cache unter ${cacheDir} gefuellt.`);
+  // Mit --os/--cpu kommen ALLE Pakete der Zielplattform in den Cache, auch die
+  // plattformeigenen der Bauwerkzeuge. Skripte laufen hier keine: Sie wuerden
+  // Programme der Zielplattform auf dieser Maschine starten.
+  const [targetOs, targetArch] = platform.split('-');
+  const npmCi = (...schalter) => {
+    const ziel = [`--os=${targetOs}`, `--cpu=${targetArch}`, '--ignore-scripts'];
+    if (targetOs === 'linux') {
+      ziel.push('--libc=glibc');
+    }
+    // Ueber die Shell, weil npm unter Windows eine .cmd-Datei ist; der einzige
+    // Pfad (der Cache) geht deshalb als Umgebungsvariable mit.
+    execSync(['npm', 'ci', ...ziel, ...schalter, '--no-audit', '--no-fund'].join(' '), {
+      cwd: staging,
+      stdio: 'inherit',
+      env: { ...process.env, npm_config_cache: cacheDir },
+    });
+  };
+  console.log(`Fuelle npm-Cache fuer ${platform} (npm ci im Staging-Verzeichnis) ...`);
+  npmCi();
+  console.log('Gegenprobe: dieselbe Installation ohne Netz ...');
+  npmCi('--offline');
+  console.log(`OK: npm-Cache unter ${cacheDir} gefuellt, die Installation gelingt ohne Netz.`);
 
   // Electron-Binary der ZIELplattform in den Vendor-Cache legen: das
   // electron-Postinstall laeuft unter Skript-Restriktionen nicht automatisch;
-  // beim Kunden entpackt das Setup-Skript offline aus diesem Cache
-  // (install.js verifiziert gegen die im Paket gepinnten Checksummen).
+  // beim Kunden entpackt das Setup-Skript offline aus diesem Cache. Geladen
+  // wird wie in Electrons install.js, gegen dieselben gepinnten Checksummen,
+  // nur ohne Entpacken: das braucht ein Programm der Zielplattform.
   const electronCache = join(vendorDir, 'electron-cache');
   mkdirSync(electronCache, { recursive: true });
-  const [targetOs, targetArch] = platform.split('-');
-  console.log(`Lade Electron-Binary fuer ${targetOs}/${targetArch} in vendor/electron-cache ...`);
-  execFileSync('node', [join(staging, 'node_modules', 'electron', 'install.js')], {
-    cwd: staging,
-    stdio: 'inherit',
-    env: {
-      ...process.env,
-      electron_config_cache: electronCache,
-      ELECTRON_INSTALL_PLATFORM: targetOs,
-      ELECTRON_INSTALL_ARCH: targetArch,
-    },
+  console.log(`Lade Electron-Binary fuer ${platform} in vendor/electron-cache ...`);
+  const ausElectron = createRequire(join(staging, 'node_modules', 'electron', 'package.json'));
+  await ausElectron('@electron/get').downloadArtifact({
+    version: ausElectron('./package.json').version,
+    artifactName: 'electron',
+    platform: targetOs,
+    arch: targetArch,
+    cacheRoot: electronCache,
+    checksums: ausElectron('./checksums.json'),
   });
   console.log('OK: Electron-Binary im Vendor-Cache.');
 } finally {
@@ -257,3 +256,4 @@ console.log('');
 console.log(`Vendor-Stand fuer ${platform} ist bereit (vendor/).`);
 console.log('Naechster Schritt: vendor/ zusammen mit dem Repo zum Termin mitnehmen');
 console.log('(Vendor-Stand auf das Uebergabemedium kopieren, vor Ort Setup-Skript starten.)');
+console.log('Der Vendor-Stand gilt fuer genau diese Fassung: nach jedem Update neu erzeugen.');

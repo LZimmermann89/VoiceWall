@@ -171,5 +171,6 @@ ein Screenshot. Sicherheitsfunde bitte über den Weg in `SECURITY.md`.
 - Das Transkript liegt für rund eine Sekunde in der Zwischenablage
   (danach wird der vorherige Inhalt wiederhergestellt); Clipboard-
   Manager können es in diesem Fenster sehen, dokumentierte Restgrenze.
-- Die Zwischenablage-Wiederherstellung rettet nur Text-Inhalte,
-  Bilder in der Zwischenablage gehen beim Diktat verloren.
+- Liefert ein Programm den Inhalt der Zwischenablage erst auf Nachfrage
+  und braucht dafür länger als zwei Sekunden, kommt nach dem Diktat nur
+  der Text zurück, ohne Bilder und Formatierung.

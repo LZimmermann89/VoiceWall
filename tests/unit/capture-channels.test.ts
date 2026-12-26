@@ -16,5 +16,7 @@ describe('Capture-Kanalnamen (Kopplung Preload <-> channels.ts)', () => {
     expect(IpcChannel.CapturePcm).toBe('capture:pcm');
     expect(IpcChannel.CaptureError).toBe('capture:error');
     expect(IpcChannel.CaptureStarted).toBe('capture:started');
+    expect(IpcChannel.CaptureStopped).toBe('capture:stopped');
+    expect(IpcChannel.CaptureLost).toBe('capture:lost');
   });
 });

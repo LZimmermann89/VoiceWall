@@ -262,11 +262,15 @@ export const MAILTO_MAX_LAENGE = 4000;
  * - Die Empfaengeradresse stammt aus dem Verzeichnis und ist zod-geprueft.
  * - Betreff und Text werden vollstaendig prozentkodiert, koennen also weder
  *   weitere Parameter noch ein anderes Ziel einschleusen.
- * - Die Gesamtlaenge ist begrenzt; laengere Texte werden gekuerzt, statt eine
- *   riesige Adresse an das Betriebssystem zu reichen. Der vollstaendige Text
- *   bleibt ueber Zwischenablage und Speicherung erhalten.
+ * - Die Gesamtlaenge ist begrenzt, statt eine riesige Adresse an das
+ *   Betriebssystem zu reichen. Gekuerzt wird nie: Was nicht passt, faellt ganz
+ *   weg, und der Aufrufer sagt es (siehe passtInMailtoUrl).
  */
-export function baueMailtoUrl(adresse: string, betreff: string | null, text: string): string {
+export function baueMailtoUrl(
+  adresse: string,
+  betreff: string | null,
+  text: string | null,
+): string {
   // Das @ trennt zwei Teile, die einzeln kodiert werden: kodiert man die
   // ganze Adresse am Stueck, wird aus dem @ ein %40, das nicht jedes
   // Mailprogramm zurueckuebersetzt. Kodiert man gar nicht, koennte ein
@@ -274,11 +278,21 @@ export function baueMailtoUrl(adresse: string, betreff: string | null, text: str
   const trenner = adresse.lastIndexOf('@');
   const lokal = encodeURIComponent(adresse.slice(0, trenner));
   const domain = encodeURIComponent(adresse.slice(trenner + 1));
-  const parameter: string[] = [];
-  if (betreff !== null && betreff.length > 0) {
-    parameter.push(`subject=${encodeURIComponent(betreff)}`);
+  let url = `mailto:${lokal}@${domain}`;
+  const angaben = [
+    ['subject', betreff],
+    ['body', text],
+  ] as const;
+  for (const [name, wert] of angaben) {
+    if (wert !== null && wert.length > 0) {
+      const laenger = `${url}${url.includes('?') ? '&' : '?'}${name}=${encodeURIComponent(wert)}`;
+      url = laenger.length <= MAILTO_MAX_LAENGE ? laenger : url;
+    }
   }
-  parameter.push(`body=${encodeURIComponent(text)}`);
-  const url = `mailto:${lokal}@${domain}?${parameter.join('&')}`;
-  return url.length <= MAILTO_MAX_LAENGE ? url : url.slice(0, MAILTO_MAX_LAENGE);
+  return url;
+}
+
+/** Kommt der ganze Text in der mailto-Adresse unter? */
+export function passtInMailtoUrl(adresse: string, betreff: string | null, text: string): boolean {
+  return baueMailtoUrl(adresse, betreff, text) !== baueMailtoUrl(adresse, betreff, null);
 }

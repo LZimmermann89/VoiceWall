@@ -96,8 +96,11 @@ export const workerEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('silence'), requestId: z.string().optional() }),
   /** Antwort auf `flush` mit requestId: letztes Segment ist verarbeitet. */
   z.object({ type: z.literal('flush-done'), requestId: z.string() }),
-  /** Lebenszeichen, solange ein flush mit requestId offen ist und gerechnet wird. */
-  z.object({ type: z.literal('fortschritt') }),
+  /**
+   * Lebenszeichen, solange ein flush mit requestId offen ist und gerechnet wird.
+   * `restMs` ist der Ton, der noch nicht verschriftet ist.
+   */
+  z.object({ type: z.literal('fortschritt'), restMs: z.number().nonnegative() }),
   /** Ein Stueck der Aufnahme liess sich nicht verschriften und fehlt im Text. */
   z.object({ type: z.literal('verlust'), sitzung: z.number().int() }),
   z.object({

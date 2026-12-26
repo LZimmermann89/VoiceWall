@@ -65,9 +65,9 @@ export function createOverlayWindow(): BrowserWindow {
   return window;
 }
 
-/** Unten mittig auf dem Primaerbildschirm, knapp ueber dem Dock/der Taskbar. */
+/** Unten mittig auf dem Bildschirm mit dem Mauszeiger, knapp ueber Dock oder Taskbar. */
 export function positionOverlay(window: BrowserWindow): void {
-  const workArea = screen.getPrimaryDisplay().workArea;
+  const workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const x = Math.round(workArea.x + (workArea.width - OVERLAY_WIDTH) / 2);
   const y = Math.round(workArea.y + workArea.height - OVERLAY_HEIGHT - 24);
   window.setBounds({ x, y, width: OVERLAY_WIDTH, height: OVERLAY_HEIGHT });
@@ -75,8 +75,9 @@ export function positionOverlay(window: BrowserWindow): void {
 
 /** Zeigt das Overlay, ohne der fokussierten App den Fokus zu nehmen. */
 export function showOverlayInactive(window: BrowserWindow): void {
-  positionOverlay(window);
   if (!window.isVisible()) {
+    // Nur beim Einblenden: Waehrend eines Diktats springt es nicht mit der Maus.
+    positionOverlay(window);
     window.showInactive();
   }
 }

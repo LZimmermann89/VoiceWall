@@ -181,6 +181,8 @@ export interface SaveDictateInput {
   readonly zielApp?: string;
   /** Beleg der Textaufbereitung: angewandte Ersetzungen, formatiert. */
   readonly ersetzungen?: readonly string[];
+  /** Was am Text fehlt; steht im Front-Matter. */
+  readonly hinweis?: string;
 }
 
 /**
@@ -634,6 +636,7 @@ export class CompanyManager {
       quelle: input.quelle,
       ...(input.zielApp === undefined ? {} : { zielApp: input.zielApp }),
       ...(input.ersetzungen === undefined ? {} : { ersetzungen: input.ersetzungen }),
+      ...(input.hinweis === undefined ? {} : { hinweis: input.hinweis }),
     });
     if (!created.ok) {
       return { ok: false, message: created.error };
@@ -1239,8 +1242,13 @@ export class CompanyManager {
 
     // Zusammenfuehren: gleicher Name (ohne Ruecksicht auf Schreibweise)
     // bedeutet Aktualisierung, alles andere kommt hinzu.
-    const vorhanden = await this.activeKontakteLenient();
-    const zusammen = [...vorhanden];
+    // Ein unlesbares Verzeichnis bricht ab: Der Import schriebe sonst nur die
+    // neuen Eintraege und loeschte damit alle vorhandenen.
+    const vorhanden = await this.getKontakte();
+    if (!vorhanden.ok) {
+      return { ok: false, message: vorhanden.message };
+    }
+    const zusammen = [...vorhanden.kontakte.kontakte];
     let neu = 0;
     let aktualisiert = 0;
     for (const kontakt of gelesen.kontakte) {
@@ -1268,7 +1276,12 @@ export class CompanyManager {
    * bearbeiten, wieder importieren.
    */
   async exportKontakteCsv(): Promise<ActionResult> {
-    const kontakte = await this.activeKontakteLenient();
+    // Ein unlesbares Verzeichnis ergaebe eine leere Datei, die wie eine
+    // Sicherung aussieht: lieber gleich sagen, was los ist.
+    const gelesen = await this.getKontakte();
+    if (!gelesen.ok) {
+      return { ok: false, message: gelesen.message };
+    }
     const chosen = await dialog.showSaveDialog({
       title: texte().kontakte.exportDialogTitel,
       buttonLabel: texte().kontakte.exportDialogKnopf,
@@ -1279,7 +1292,7 @@ export class CompanyManager {
       return { ok: false, message: texte().kontakte.exportAbgebrochen };
     }
     try {
-      await writeFileAtomic(chosen.filePath, baueKontakteCsv(kontakte));
+      await writeFileAtomic(chosen.filePath, baueKontakteCsv(gelesen.kontakte.kontakte));
       return { ok: true };
     } catch (error) {
       return {

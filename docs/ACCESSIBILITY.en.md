@@ -50,10 +50,9 @@ Audit notes:
   (`kTCCServiceListenEvent`) is never requested. The global hotkey
   runs via Electron's `globalShortcut`, which is only notified of the
   ONE registered combination, not of any other keystrokes.
-- **No reading of other apps:** no window contents, no UI elements,
-  no screen reading. Exclusively one keystroke is sent; nothing is
-  ever queried.
-- **No control of other apps** beyond the insertion: no clicking, no
+- **No reading of other apps:** no window contents, no window titles,
+  no UI elements, no screen reading.
+- **No operating of other apps** beyond the insertion: no clicking, no
   navigating, no further keystrokes.
 - **No network involvement:** the paste path (like the entire app at
   runtime) triggers no external request.
@@ -61,6 +60,32 @@ Audit notes:
 If you want to verify this: `grep -rn "osascript\|keystroke" src/`
 yields exactly the one location in `paste/macos.ts` (plus
 documentation and tests).
+
+## What else VoiceWall has to do with other programs
+
+Neither of these needs the Accessibility permission:
+
+- **Announcing a target application** (off by default,
+  `src/main/paste/ziel-aktivierung.ts`): if you name a program at the end
+  of the dictation, VoiceWall checks with `pgrep -x` whether it is running
+  and brings it to the front with `open -a`. A second switch allows
+  starting it. The names come from a fixed list in the source code, never
+  from the dictation.
+- **Which program is in front?** (`src/main/paste/vordergrund.ts`): when
+  you stop, and again after a long transcription, VoiceWall asks
+  `lsappinfo front` for the serial number of the frontmost program and
+  compares the two. This keeps the text out of a program you have switched
+  to in the meantime. The name of the program is neither read nor logged.
+
+## The second question from macOS: "Automation"
+
+On the first automatic insertion, macOS additionally asks whether
+VoiceWall may control "System Events" (System Settings, Privacy &
+Security, Automation; TCC service `kTCCServiceAppleEvents`). "System
+Events" is Apple's helper program that performs the keystroke Cmd+V; what
+is sent is exactly the AppleScript above. If you decline, VoiceWall no
+longer inserts text by itself. The text is then in the clipboard, and the
+permission can be granted later in the same place.
 
 ## Known TCC limitation: the permission is tied to the signing identity (cdhash)
 

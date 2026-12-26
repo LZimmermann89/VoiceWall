@@ -38,6 +38,12 @@ body {
   background: #df2929;
 }
 
+/* Noch kein Mikrofon: grau, damit niemand schon losspricht. */
+.overlay[data-kind='starting'] .indicator {
+  background: #8e8e93;
+  animation: pulse 0.8s ease-in-out infinite;
+}
+
 .overlay[data-kind='recording'] .indicator {
   animation: pulse 1.2s ease-in-out infinite;
 }

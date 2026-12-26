@@ -55,6 +55,8 @@ function nulle(pcm: ArrayBuffer): void {
 export class Sprachpuffer {
   private chunks: Int16Array[] = [];
   private samples = 0;
+  /** Abtastwerte, die dem Puffer entnommen sind und gerade verschriftet werden. */
+  private inArbeit = 0;
   /** Angenommene Chunks, die noch nicht im Puffer liegen. */
   private readonly wartend = new Set<Int16Array>();
   /** Wartende Chunks bis zum nächsten Abschluss oder Zurücksetzen. */
@@ -106,6 +108,7 @@ export class Sprachpuffer {
       try {
         if (stand === this.stand && this.samples > 0) {
           const pcm = this.entnimm(this.samples);
+          this.inArbeit = pcm.byteLength / 2;
           try {
             await verarbeite(pcm, (text) => this.bereinige(text));
           } catch (error) {
@@ -113,6 +116,7 @@ export class Sprachpuffer {
             throw error;
           } finally {
             nulle(pcm);
+            this.inArbeit = 0;
             this.naht = null;
           }
         }
@@ -144,6 +148,15 @@ export class Sprachpuffer {
     }
     this.wartend.clear();
     this.leeren();
+  }
+
+  /** Angenommener Ton, der noch nicht verschriftet ist, in Millisekunden. */
+  rueckstandMs(): number {
+    let offen = this.samples + this.inArbeit;
+    for (const chunk of this.wartend) {
+      offen += chunk.length;
+    }
+    return (offen / TARGET_SAMPLE_RATE) * 1000;
   }
 
   /** Nullt die Chunks aktiv und setzt den Puffer zurück. */
@@ -294,6 +307,7 @@ export class Sprachpuffer {
 
   private async verschrifte(pcm: ArrayBuffer, stand: number): Promise<void> {
     const { transcribe } = this.anschluesse;
+    this.inArbeit = pcm.byteLength / 2;
     try {
       const { text, durationMs } = await this.mitZweitemVersuch(() => transcribe(pcm), stand);
       if (stand === this.stand) {
@@ -301,6 +315,7 @@ export class Sprachpuffer {
       }
     } finally {
       nulle(pcm);
+      this.inArbeit = 0;
     }
   }
 

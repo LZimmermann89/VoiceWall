@@ -84,13 +84,13 @@ describe('Sicherheits-Invarianten im Quellbaum', () => {
     const mailPath = hits.find((hit) => hit.includes(join('dictation', 'flow-controller.ts')));
     expect(mailPath).toBeDefined();
     const mailFile = sources.find((source) => source.path === mailPath);
-    expect(mailFile?.content).toContain('shell.openExternal(baueMailtoUrl(');
+    expect(mailFile?.content).toMatch(/shell\.openExternal\(\s*baueMailtoUrl\(/);
 
     // Und die Bau-Funktion selbst haelt das Schema als Literal.
     const mailbefehl = sources.find((source) =>
       source.path.endsWith(join('shared', 'mailbefehl.ts')),
     );
-    expect(mailbefehl?.content).toContain("`mailto:${lokal}@${domain}?${parameter.join('&')}`");
+    expect(mailbefehl?.content).toContain('let url = `mailto:${lokal}@${domain}`;');
   });
 
   it('kein innerHTML/dangerouslySetInnerHTML/document.write im Quellbaum', () => {

@@ -114,7 +114,10 @@ describe('Abbruch waehrend des Aufnahmestarts', () => {
     });
     engine.bereit();
     await erwarteKeineAufnahme();
-    expect(zustand.overlay).toHaveLength(1);
+    expect(zustand.overlay.map((z) => (z as OverlayStatePayload).kind)).toEqual([
+      'starting',
+      'no-speech',
+    ]);
     await erwarteNormalesDiktat();
     expect(zustand.engines).toHaveLength(1);
   });
@@ -128,7 +131,7 @@ describe('Abbruch waehrend des Aufnahmestarts', () => {
       energie(ereignis);
       engine.bereit();
       await erwarteKeineAufnahme();
-      expect(zustand.overlay).toEqual([]);
+      expect(zustand.overlayFenster?.isVisible(), 'Overlay sichtbar').toBe(false);
       await erwarteNormalesDiktat();
     },
   );
@@ -145,9 +148,11 @@ describe('Abbruch waehrend des Aufnahmestarts', () => {
     zustand.aufnahmefensterLaedt = true;
     druecke();
     const fenster = await warte(() => {
-      expect(letztesOverlay()?.kind).toBe('recording');
+      expect(zustand.aufnahmefenster).toHaveLength(1);
       return zustand.aufnahmefenster[0];
     });
+    await ruhe();
+    expect(letztesOverlay()?.kind, 'noch hoert niemand zu').toBe('starting');
     abbruch();
     await ruhe();
     fenster?.fertigGeladen();
@@ -164,7 +169,7 @@ describe('Abbruch waehrend des Aufnahmestarts', () => {
     zustand.aufnahmefensterLaedt = true;
     druecke();
     await warte(() => {
-      expect(letztesOverlay()?.kind).toBe('recording');
+      expect(zustand.aufnahmefenster).toHaveLength(1);
     });
     druecke();
     await ruhe();
@@ -255,10 +260,12 @@ describe('Abbruch waehrend des Aufnahmestarts', () => {
     };
     zustand.abschlussWartet = true;
     await aufnehmen();
-    energie('lock-screen');
+    // Nach fuenf Sekunden Warten bricht der naechste Druck die Erkennung ab.
+    await new Promise((weiter) => setTimeout(weiter, 5100));
+    druecke();
     await aufnehmen();
-    const engine = zustand.engines[0];
-    engine?.abgeschlossen();
+    const engine = zustand.engines.at(-1);
+    zustand.engines[0]?.abgeschlossen();
     await ruhe();
     expect((await status()).flowState).toBe('transcribing');
     engine?.verschriftet('Der Vertrag ist da.');

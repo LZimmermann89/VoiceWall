@@ -137,6 +137,35 @@ describe('createTranscript', () => {
   });
 });
 
+describe('Vermerk, wenn am Text etwas fehlt', () => {
+  it('steht in der Datei und übersteht eine Bearbeitung', async () => {
+    const hinweis = 'Das Ende des Diktats fehlt.';
+    const created = await createTranscript(companyDir, { ...INPUT, hinweis }, CLOCK);
+    if (!created.ok) {
+      throw new Error(created.error);
+    }
+    expect(await readFile(join(companyDir, created.value.relPfad), 'utf8')).toContain(hinweis);
+    const updated = await updateTranscript(companyDir, created.value.relPfad, {
+      titel: 'Ergänzt',
+      body: 'Ergänzter Text.',
+      tags: [],
+    });
+    expect(updated.ok).toBe(true);
+    const wieder = await readTranscript(companyDir, created.value.relPfad);
+    expect(wieder.ok && wieder.value.meta.hinweis).toBe(hinweis);
+  });
+
+  it('fehlt bei einem vollständigen Diktat', async () => {
+    const created = await createTranscript(companyDir, INPUT, CLOCK);
+    if (!created.ok) {
+      throw new Error(created.error);
+    }
+    expect(await readFile(join(companyDir, created.value.relPfad), 'utf8')).not.toContain(
+      'hinweis',
+    );
+  });
+});
+
 describe('read/update', () => {
   it('liest und aktualisiert (geaendert + version hochzaehlen)', async () => {
     const created = await createTranscript(companyDir, INPUT, CLOCK);

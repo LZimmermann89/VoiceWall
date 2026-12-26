@@ -24,6 +24,7 @@ import { launchApp } from './launch';
 interface ZielBridge {
   voicewall: {
     setAufbereitung: (schalter: {
+      zeichensetzung: boolean;
       fuellwoerterEntfernen: boolean;
       wortdopplungenEntfernen: boolean;
       sprachkommandos: boolean;
@@ -41,6 +42,7 @@ interface ZielBridge {
 }
 
 const SCHALTER_AUS = {
+  zeichensetzung: true,
   fuellwoerterEntfernen: true,
   wortdopplungenEntfernen: false,
   sprachkommandos: false,

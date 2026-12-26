@@ -26,6 +26,7 @@ window.voicewallOverlay.onState((state) => {
   document.documentElement.lang = sprache;
   const texte = KATALOGE[sprache].overlay;
   const defaultTexts: Record<string, string> = {
+    starting: texte.starting,
     recording: texte.recording,
     transcribing: texte.transcribing,
     done: texte.done,
@@ -36,7 +37,8 @@ window.voicewallOverlay.onState((state) => {
   message.textContent = state.message ?? defaultTexts[state.kind] ?? '';
   copyButton.textContent = texte.kopieren;
   // Kopieren-Knopf nur, wenn es ein Transkript gibt, das kopierbar ist.
-  copyButton.hidden = !(state.kind === 'done' || state.kind === 'error');
+  copyButton.hidden =
+    state.kopierbar === false || !(state.kind === 'done' || state.kind === 'error');
 });
 
 copyButton.addEventListener('click', () => {

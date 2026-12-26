@@ -16,16 +16,19 @@ import {
 } from '../../src/shared/textaufbereitung';
 
 const AN = {
+  zeichensetzung: true,
   fuellwoerterEntfernen: true,
   wortdopplungenEntfernen: false,
   sprachkommandos: false,
 } as const;
 const ALLES_AN = {
+  zeichensetzung: true,
   fuellwoerterEntfernen: true,
   wortdopplungenEntfernen: true,
   sprachkommandos: true,
 } as const;
 const ALLES_AUS = {
+  zeichensetzung: true,
   fuellwoerterEntfernen: false,
   wortdopplungenEntfernen: false,
   sprachkommandos: false,
@@ -82,6 +85,17 @@ describe('schaerfeInterpunktion', () => {
 
   it('schreibt nach "z. B." NICHT gross (kein sicherer Satzanfang)', () => {
     expect(schaerfeInterpunktion('Das gilt z. B. hier.')).toBe('Das gilt z. B. hier.');
+  });
+
+  it.each([
+    'Befund an Dr. med. Weber geschickt.',
+    'Es kommen max. drei Personen, mind. zwei davon geimpft.',
+    'Frau Meier, geb. in Kassel, gem. der Vereinbarung.',
+    'Laut Rn. zwölf und Ziff. drei des Vertrags.',
+    'Prof. dr. jur. Schmidt, Az. liegt bei, Std. laut Liste.',
+    'Approx. ten people from the sales dept. came.',
+  ])('laesst Fachabkuerzungen stehen: %s', (satz) => {
+    expect(schaerfeInterpunktion(satz)).toBe(satz);
   });
 
   it('schreibt nach bekannten Abkuerzungen (bzw., usw.) NICHT gross', () => {
@@ -355,6 +369,7 @@ describe('Sprachkommandos: Whisper-Interpunktion und Aliasse (Praxistest)', () =
 describe('aufbereitenText (Pipeline)', () => {
   it('Default-Schalter: Fuellwoerter AN, Wortdopplungen AUS, Sprachkommandos AUS', () => {
     expect(defaultAufbereitungOptions()).toEqual({
+      zeichensetzung: true,
       fuellwoerterEntfernen: true,
       wortdopplungenEntfernen: false,
       sprachkommandos: false,
@@ -389,6 +404,7 @@ describe('aufbereitenText (Pipeline)', () => {
   it('setzt Umbruch-Kommandos auch mit Fuellwoerter-Filter korrekt um', () => {
     expect(
       aufbereitenText('Zeile eins neue Zeile hier gehts weiter', {
+        zeichensetzung: true,
         fuellwoerterEntfernen: false,
         wortdopplungenEntfernen: false,
         sprachkommandos: true,
@@ -451,5 +467,28 @@ describe('sprachabhaengige Aufbereitung (Englisch)', () => {
   it('Default-Sprache bleibt Deutsch (Rueckwaertskompatibilitaet)', () => {
     expect(aufbereitenText('Das ist äh ein Test.', AN)).toBe('Das ist ein Test.');
     expect(aufbereitenText('Hallo Punkt', ALLES_AN)).toBe('Hallo.');
+  });
+});
+
+describe('Schalter Zeichensetzung', () => {
+  const AUS = {
+    zeichensetzung: false,
+    fuellwoerterEntfernen: false,
+    wortdopplungenEntfernen: false,
+    sprachkommandos: false,
+  } as const;
+
+  it('alle Schalter aus: der Text bleibt, wie die Erkennung ihn geliefert hat', () => {
+    const roh = 'Termin am Mo. um neun,danach  frei . ähm ja ja Punkt';
+    expect(aufbereitenText(` ${roh} `, AUS)).toBe(roh);
+  });
+
+  it('nur Zeichensetzung aus: Satzanfaenge und Satzzeichen bleiben, wie sie sind', () => {
+    expect(
+      aufbereitenText('Das ist fertig. ähm, danach geht es weiter,oder nicht.', {
+        ...AUS,
+        fuellwoerterEntfernen: true,
+      }),
+    ).toBe('Das ist fertig. danach geht es weiter,oder nicht.');
   });
 });

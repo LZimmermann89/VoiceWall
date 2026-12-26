@@ -259,9 +259,14 @@ export interface VoiceWallBridge {
  * den Kopieren-Knopf (Resilienz-Primaerpfad: der Text geht nie verloren).
  */
 export interface OverlayStatePayload {
-  readonly kind: 'recording' | 'transcribing' | 'done' | 'no-speech' | 'error';
-  /** Meldung aus dem Main-Prozess (bei done/error), sonst null. */
+  readonly kind: 'starting' | 'recording' | 'transcribing' | 'done' | 'no-speech' | 'error';
+  /** Meldung aus dem Main-Prozess, sonst null (das Overlay nimmt seinen Text). */
   readonly message: string | null;
+  /**
+   * Kopieren-Knopf bei done/error; Standard ist true. False, wenn es zu dieser
+   * Meldung keinen Text gibt: Der Knopf boete sonst ein frueheres Diktat an.
+   */
+  readonly kopierbar?: boolean;
   /**
    * Sprache der Oberflaeche: der Main-Prozess haengt sie an jeden
    * Zustand an, damit das Overlay seine eigenen Texte ("Ich höre zu ...",
@@ -294,6 +299,10 @@ export interface VoiceWallCaptureBridge {
   readonly reportError: (message: string) => void;
   /** Meldet, dass die Aufnahme im Fenster tatsaechlich laeuft. */
   readonly reportStarted: () => void;
+  /** Bestaetigt einen Stopp; davor ist der letzte Ton gesendet. */
+  readonly reportStopped: () => void;
+  /** Meldet, dass das Mikrofon mitten in der Aufnahme weggefallen ist. */
+  readonly reportLost: () => void;
   /** Abonniert das Start-Kommando vom Main-Prozess. */
   readonly onStart: (listener: () => void) => Unsubscribe;
   /** Abonniert das Stop-Kommando vom Main-Prozess. */

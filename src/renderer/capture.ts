@@ -11,6 +11,9 @@
  *    Float32-Chunks ca. alle 100 ms an den Hauptthread.
  * 4. Hauptthread: resamplen (falls noetig), Float32 -> Int16 (Clamping), per
  *    Bruecke an den Main-Prozess. Nichts wird auf Platte geschrieben.
+ * 5. Stopp: Der Worklet gibt erst seinen angefangenen Block heraus, dann geht
+ *    das Mikrofon zu und der Stopp wird bestaetigt. So fehlt die letzte Silbe
+ *    nicht, wenn beim letzten Wort schon gestoppt wird.
  */
 import { float32ToInt16, resampleLinear, TARGET_SAMPLE_RATE } from '../shared/pcm';
 
@@ -18,8 +21,10 @@ const capture = window.voicewallCapture;
 
 /**
  * Worklet-Quelltext als String. Er akkumuliert Float32-Frames und postet ca.
- * alle 100 ms einen zusammenhaengenden Block an den Hauptthread. Laeuft im
- * AudioWorkletGlobalScope, wo `sampleRate` und `registerProcessor` global sind.
+ * alle 100 ms einen zusammenhaengenden Block an den Hauptthread. Auf jede
+ * Nachricht hin gibt er den angefangenen Block heraus, dahinter `null` als
+ * Endezeichen. Laeuft im AudioWorkletGlobalScope, wo `sampleRate` und
+ * `registerProcessor` global sind.
  */
 const workletSource = `
 class PcmCollector extends AudioWorkletProcessor {
@@ -29,6 +34,13 @@ class PcmCollector extends AudioWorkletProcessor {
     this.blockSize = Math.max(1, Math.round(sampleRate * 0.1));
     this.buffer = new Float32Array(this.blockSize);
     this.offset = 0;
+    this.port.onmessage = () => {
+      if (this.offset > 0) {
+        this.port.postMessage(this.buffer.slice(0, this.offset));
+        this.offset = 0;
+      }
+      this.port.postMessage(null);
+    };
   }
   process(inputs) {
     const input = inputs[0];
@@ -60,7 +72,12 @@ interface CaptureRuntime {
   node: AudioWorkletNode;
   source: MediaStreamAudioSourceNode;
   blobUrl: string;
+  /** Laeuft, sobald der Worklet seinen Rest herausgegeben hat. */
+  restIstDa: Promise<void>;
 }
+
+/** So lange darf der Worklet fuer seinen Rest brauchen; es sind Millisekunden. */
+const REST_FRIST_MS = 500;
 
 let runtime: CaptureRuntime | null = null;
 /**
@@ -86,7 +103,12 @@ async function gibFrei(
 }
 
 async function startCapture(): Promise<void> {
-  if (runtime !== null || laufenderStart !== null) {
+  if (runtime !== null) {
+    // Laeuft schon (Testaufnahme); wer dazukommt, wartet auch auf die Meldung.
+    capture.reportStarted();
+    return;
+  }
+  if (laufenderStart !== null) {
     return;
   }
   const start = Symbol('aufnahmestart');
@@ -125,8 +147,16 @@ async function startCapture(): Promise<void> {
     const source = context.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(context, 'pcm-collector');
 
-    node.port.onmessage = (event: MessageEvent<Float32Array>): void => {
+    let meldeRest = (): void => undefined;
+    const restIstDa = new Promise<void>((erledigt) => {
+      meldeRest = erledigt;
+    });
+    node.port.onmessage = (event: MessageEvent<Float32Array | null>): void => {
       const frame = event.data;
+      if (frame === null) {
+        meldeRest();
+        return;
+      }
       // Defensiv resamplen, falls das OS nicht 16 kHz geliefert hat.
       const resampled =
         contextRate === TARGET_SAMPLE_RATE
@@ -143,7 +173,14 @@ async function startCapture(): Promise<void> {
     source.connect(node);
     // Der Worklet muss laufen; eine Ausgabe an die Lautsprecher ist unnoetig
     // und wird bewusst nicht verbunden (kein node.connect(context.destination)).
-    runtime = { stream, context, node, source, blobUrl };
+    const active: CaptureRuntime = { stream, context, node, source, blobUrl, restIstDa };
+    runtime = active;
+    for (const track of stream.getTracks()) {
+      // Kommt nur, wenn das Geraet wegfaellt, nicht beim eigenen Stopp.
+      track.onended = (): void => {
+        void meldeVerlust(active);
+      };
+    }
     capture.reportStarted();
   } catch (error) {
     // Nach einem Stopp interessiert der Fehler niemanden mehr. Sonst nur das
@@ -161,17 +198,44 @@ async function startCapture(): Promise<void> {
   }
 }
 
-async function stopCapture(): Promise<void> {
-  laufenderStart = null;
-  if (runtime === null) {
-    return;
-  }
-  const active = runtime;
-  runtime = null;
+/** Holt den letzten Ton ab und schliesst dann das Mikrofon. */
+async function beende(active: CaptureRuntime): Promise<void> {
+  active.node.port.postMessage('rest');
+  await Promise.race([
+    active.restIstDa,
+    new Promise((abgelaufen) => setTimeout(abgelaufen, REST_FRIST_MS)),
+  ]);
   active.source.disconnect();
   active.node.disconnect();
   active.node.port.onmessage = null;
   await gibFrei(active.stream, active.context, active.blobUrl);
+}
+
+/** Beantwortet jeden Stopp, auch wenn nichts lief: Der Main-Prozess wartet. */
+async function stopCapture(): Promise<void> {
+  laufenderStart = null;
+  const active = runtime;
+  runtime = null;
+  try {
+    if (active !== null) {
+      await beende(active);
+    }
+  } finally {
+    capture.reportStopped();
+  }
+}
+
+/** Das Mikrofon ist weg. Was bis dahin gesprochen wurde, zaehlt noch. */
+async function meldeVerlust(active: CaptureRuntime): Promise<void> {
+  if (runtime !== active) {
+    return;
+  }
+  runtime = null;
+  try {
+    await beende(active);
+  } finally {
+    capture.reportLost();
+  }
 }
 
 capture.onStart(() => {

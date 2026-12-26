@@ -114,6 +114,8 @@ export type NotizHotkeyStatus = z.infer<typeof notizHotkeyStatusSchema>;
  * Globale Schalter der regelbasierten Textaufbereitung (Stufe 1).
  */
 export const aufbereitungConfigSchema = z.object({
+  /** Leerzeichen nach Satzzeichen, Grossschreibung nach Satzenden. */
+  zeichensetzung: z.boolean(),
   /** Fuellwoerter ("äh", "ähm", ...) entfernen. */
   fuellwoerterEntfernen: z.boolean(),
   /**
@@ -252,7 +254,7 @@ export type ActionResult = z.infer<typeof actionResultSchema>;
 /**
  * System- und App-Informationen fuer den Wizard: Hardware-Erkennung fuer
  * die Modellempfehlung und die Beleg-Zeile im Footer.
- * `fp16Erlaubt` gilt bei mindestens 16 GB RAM und mindestens 6 Kernen.
+ * `fp16Erlaubt` gilt auf Macs mit Apple-Prozessor ab 16 GB RAM und 6 Kernen.
  */
 export const systemInfoSchema = z.object({
   platform: z.string(),

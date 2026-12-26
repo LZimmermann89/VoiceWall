@@ -14,6 +14,7 @@ import {
   kontakteSchema,
   mailAdresseSchema,
   MAILTO_MAX_LAENGE,
+  passtInMailtoUrl,
   type Kontakt,
 } from '../../src/shared/mailbefehl';
 
@@ -170,9 +171,12 @@ describe('baueMailtoUrl', () => {
     expect(url.split('&')).toHaveLength(1);
   });
 
-  it('begrenzt die Laenge', () => {
-    const url = baueMailtoUrl('a@b.de', null, 'x'.repeat(MAILTO_MAX_LAENGE * 2));
-    expect(url.length).toBeLessThanOrEqual(MAILTO_MAX_LAENGE);
+  it('kuerzt nie: ein zu langer Text faellt ganz weg, der Betreff bleibt', () => {
+    const lang = 'ü'.repeat(MAILTO_MAX_LAENGE / 6);
+    expect(passtInMailtoUrl('a@b.de', 'Angebot', lang)).toBe(false);
+    expect(baueMailtoUrl('a@b.de', 'Angebot', lang)).toBe('mailto:a@b.de?subject=Angebot');
+    expect(baueMailtoUrl('a@b.de', lang, null)).toBe('mailto:a@b.de');
+    expect(passtInMailtoUrl('a@b.de', 'Angebot', 'Hallo')).toBe(true);
   });
 });
 

@@ -8,6 +8,8 @@
  * Legal notices (provider identification) intentionally remain German;
  * the evidence view carries a short English explanatory line instead.
  */
+import { minutenUndSekunden } from '../dauer';
+import type { Luecke } from '../dictation-flow';
 import type { Uebersetzung } from './index';
 
 export const en: Uebersetzung = {
@@ -146,7 +148,7 @@ export const en: Uebersetzung = {
       fp16Beschreibung: (groesse: string): string =>
         `For powerful computers; higher accuracy at longer processing time. ${groesse}.`,
       fp16Gesperrt:
-        'Not recommended for this computer (requires at least 16 GB RAM and 6 cores); selection disabled.',
+        'Not recommended for this computer (requires a Mac with Apple silicon, at least 16 GB RAM and 6 cores); selection disabled.',
       statusVorhanden: 'present and verified',
       statusFehlt: (groesse: string): string => `not yet downloaded · ${groesse}`,
       vadHinweis: (groesse: string, vorhanden: boolean): string =>
@@ -393,6 +395,8 @@ export const en: Uebersetzung = {
     abschnittWoerterbuch: 'Dictionary and text processing',
     woerterbuchHinweis:
       'Everything here is pure, local rule-based processing: no language model, no external call. Every rule is deterministic and traceable.',
+    zeichensetzungLabel:
+      'Tidy up punctuation: spaces after punctuation marks and capital letters after a full stop. Abbreviations such as "Dr.", "approx." or "max." are left alone. On by default.',
     fuellwoerterLabel:
       'Remove filler words: standalone "uh", "um", "erm", "hm". Conservative and content-preserving.',
     wortdopplungenLabel:
@@ -705,6 +709,7 @@ export const en: Uebersetzung = {
   },
 
   overlay: {
+    starting: 'One moment ...',
     recording: 'I am listening ...',
     transcribing: 'Transcribing ...',
     done: 'Text inserted.',
@@ -746,6 +751,11 @@ export const en: Uebersetzung = {
       modelleFehlenDeutsch:
         'The models are missing. Please run the one-time model download in the setup assistant first.',
       engineNichtVerfuegbar: 'Engine not available.',
+      diktatLaeuft: 'A dictation is running. Please end it with the keyboard shortcut first.',
+      wechselWaehrendAufnahme:
+        'The speech model cannot be changed during a recording. Please end the dictation first.',
+      mikrofonWeg:
+        'The microphone dropped out while recording. Please check the connection and dictate again.',
       mikrofonZugriffFehler: (detail: string): string =>
         `Microphone access failed (${detail}). Please check that a microphone is connected and that VoiceWall has access.`,
     },
@@ -769,18 +779,47 @@ export const en: Uebersetzung = {
         'An error occurred while handing over the text. The text is not lost: it is shown in the VoiceWall window under "Dictation" and can be copied there. Details are in the local log under userData.',
       overlayUebergabeFehlgeschlagen: 'Handover failed. The text is still here, please copy it.',
       nichtsAufgenommen: 'Cancelled. Nothing was recorded.',
-      overlayErkennungDauert: 'Still transcribing. Press the shortcut again to cancel.',
+      overlayErkennungDauert: (offeneSekunden: number | null): string =>
+        `${
+          offeneSekunden === null || offeneSekunden === 0
+            ? 'Still transcribing.'
+            : `${minutenUndSekunden(offeneSekunden)} minutes of audio left to transcribe.`
+        } Press the shortcut again to cancel.`,
+      overlayErkennungNeustart:
+        'Transcription is restarting. Please wait a moment, a part is already missing.',
+      overlayErkennungWiederDa: 'I am listening again. The part before is missing.',
+      overlayNurBewahrt: (grund: 'gesperrt' | 'ruhezustand'): string =>
+        `${
+          grund === 'gesperrt' ? 'The computer was locked.' : 'The computer was asleep.'
+        } The text is in the clipboard.`,
+      overlayZielGewechselt:
+        'You are now working in a different application. The text is in the clipboard.',
+      nichtGespeichert: (grund: string): string => `The text was not saved. ${grund}`,
+      dateiHinweis: (luecke: Luecke | 'abgebrochen'): string =>
+        ({
+          ende: 'The end of the dictation is missing.',
+          stueck: 'Part of the dictation is missing.',
+          mikrofon: 'The end is missing, the microphone dropped out.',
+          abgebrochen: 'The end is missing, transcription was cancelled.',
+        })[luecke],
       overlayErkennungAbgebrochen: 'Cancelled. Use Copy to get the recognised part.',
       overlayNichtsErkannt: 'Transcription did not finish. Please dictate again.',
-      overlayUnvollstaendig: (endeFehlt: boolean): string =>
-        endeFehlt
-          ? 'The end of the dictation is missing. Please check the text.'
-          : 'Part of the dictation is missing. Please check the text.',
-      unvollstaendig: (endeFehlt: boolean): string =>
+      overlayUnvollstaendig: (luecke: Luecke): string =>
         `${
-          endeFehlt
-            ? 'The end of the dictation is missing: transcription stalled or crashed.'
-            : 'Part of the dictation is missing: one section could not be transcribed.'
+          {
+            ende: 'The end of the dictation is missing.',
+            stueck: 'Part of the dictation is missing.',
+            mikrofon: 'The microphone dropped out, the end is missing.',
+          }[luecke]
+        } Please check the text.`,
+      unvollstaendig: (luecke: Luecke): string =>
+        `${
+          {
+            ende: 'The end of the dictation is missing: transcription stalled or crashed.',
+            stueck: 'Part of the dictation is missing: one section could not be transcribed.',
+            mikrofon:
+              'The end of the dictation is missing: the microphone dropped out while recording.',
+          }[luecke]
         } The recognised text is shown under "Dictation" and can be copied there. Please check the text and dictate the missing part again.`,
       kopierenFehlgeschlagen: 'Copying failed. The text is shown in the VoiceWall window.',
       notizHotkeyWieDiktat:
@@ -1037,6 +1076,8 @@ export const en: Uebersetzung = {
         'In Excel choose "Save as" and store the file as CSV UTF-8, then import it here. Both semicolon and comma are recognized, as are umlauts from older Excel versions. An import replaces nothing: identical names are updated, new ones are added.',
       overlayVorbereitet: (name: string): string =>
         `Mail to ${name} prepared. Please review and send.`,
+      overlayTextEinfuegen: (name: string): string =>
+        `Mail to ${name} opened. The long text is in the clipboard, please paste it.`,
     },
 
     woerterbuch: {
@@ -1117,6 +1158,16 @@ export const en: Uebersetzung = {
       fensterOeffnen: 'Open VoiceWall',
       beenden: 'Quit VoiceWall',
       tooltipAufnahme: 'VoiceWall: recording',
+    },
+
+    einstellungenBeschaedigt:
+      'The settings file was damaged. Everything still readable remains in effect; the old file is kept next to it as config.beschaedigt.json. Please check your companies and keyboard shortcuts.',
+
+    beenden: {
+      meldung: 'A dictation is not finished yet.',
+      detail: 'If you quit VoiceWall now, the text is lost.',
+      fertigstellen: 'Finish dictation',
+      verwerfen: 'Discard and quit',
     },
 
     handlers: {

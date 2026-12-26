@@ -36,3 +36,11 @@ lint && npm run format:check && npm run test`. Die CI prüft zusätzlich
 auf drei Plattformen inklusive Supply-Chain-Gates. Deutsche
 Oberflächentexte mit echten Umlauten; jede nutzersichtbare Meldung
 gibt es zweisprachig (siehe `src/shared/i18n/`).
+
+Wer an den Setup-Skripten, an `scripts/` oder an den Abhängigkeiten
+arbeitet, sieht sich nach dem Push zusätzlich den Ablauf „Setup-Probe“
+an: Er installiert VoiceWall auf frischen Rechnern mit Windows und macOS
+einmal über das Internet und einmal ohne Netz. Änderungen an Aufnahme,
+Erkennung oder Modellen prüft `npm run wer` auf einem Mac mit
+installierten Modellen: Er lässt ein mehrminütiges Diktat vorlesen und
+vergleicht den erkannten Text Wort für Wort.

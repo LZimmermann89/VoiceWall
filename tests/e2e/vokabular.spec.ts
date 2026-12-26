@@ -136,6 +136,7 @@ test('Stufe 1: Wörterbuch-Editor, Schalter-Persistenz und korrigierte Zustellun
       .poll(() => {
         const config = JSON.parse(readFileSync(join(userDataDir, 'config.json'), 'utf8')) as {
           aufbereitung?: {
+            zeichensetzung: boolean;
             fuellwoerterEntfernen: boolean;
             wortdopplungenEntfernen: boolean;
             sprachkommandos: boolean;
@@ -147,6 +148,7 @@ test('Stufe 1: Wörterbuch-Editor, Schalter-Persistenz und korrigierte Zustellun
         return config.aufbereitung;
       })
       .toEqual({
+        zeichensetzung: true,
         fuellwoerterEntfernen: true,
         // Inzwischen ein eigener Schalter, Default AUS: der
         // Wortdopplungs-Kollaps kann Inhalt verfaelschen.

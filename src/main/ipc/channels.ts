@@ -46,6 +46,10 @@ export const IpcChannel = {
   CapturePcm: 'capture:pcm',
   CaptureError: 'capture:error',
   CaptureStarted: 'capture:started',
+  /** Antwort auf CaptureStop: Der letzte Ton ist gesendet, das Mikrofon zu. */
+  CaptureStopped: 'capture:stopped',
+  /** Das Mikrofon ist waehrend der Aufnahme weggefallen (z. B. abgezogen). */
+  CaptureLost: 'capture:lost',
 
   // Overlay-Fenster <-> Main. Der Overlay-Preload haelt diese Namen als
   // lokale Literale (Sandbox-Chunk-Vermeidung, siehe preload/overlay.ts);

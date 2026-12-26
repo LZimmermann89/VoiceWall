@@ -178,5 +178,6 @@ findings please via the channel in `SECURITY.md`.
 - The transcript sits in the clipboard for about one second (after
   which the previous content is restored); clipboard managers can see
   it in this window, a documented residual limitation.
-- The clipboard restoration rescues only text content; images in the
-  clipboard are lost during a dictation.
+- If a program delivers the clipboard content only on request and takes
+  longer than two seconds, only the text comes back after the dictation,
+  without images and formatting.

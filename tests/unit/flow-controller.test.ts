@@ -19,6 +19,7 @@ import type { OverlayStatePayload } from '../../src/shared/types';
 import type {
   DictationOrchestrator,
   DiktatAbschluss,
+  DiktatEreignis,
   FlowStatus,
 } from '../../src/main/stt/orchestrator';
 import type { Logger } from '../../src/main/log/logger';
@@ -127,8 +128,12 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
 
     let anbieter: (() => FlowStatus) | null = null;
     let empfaenger: ((text: string, audioMs: number) => void) | null = null;
+    let meldeEreignis: ((ereignis: DiktatEreignis) => void) | null = null;
     orchestrator = {
-      startDictation: vi.fn(() => Promise.resolve({ ok: true })),
+      startDictation: vi.fn(() => {
+        meldeEreignis?.({ art: 'aufnahme-laeuft' });
+        return Promise.resolve({ ok: true });
+      }),
       stopDictationAndFlush: vi.fn(() => Promise.resolve<DiktatAbschluss>('vollstaendig')),
       reportFlowError: vi.fn(),
     };
@@ -148,8 +153,12 @@ describe('FlowController: ein Fehler laesst das Diktat nie haengen', () => {
         setFlowStatusProvider: (neu: typeof anbieter) => {
           anbieter = neu;
         },
+        setEreignisListener: (neu: typeof meldeEreignis) => {
+          meldeEreignis = neu;
+        },
       } as unknown as DictationOrchestrator,
       companies: null,
+      vordergrund: null,
       openMainWindow: () => undefined,
       quitApp: () => undefined,
       enableTestIpc: false,

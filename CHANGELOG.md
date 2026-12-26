@@ -11,6 +11,63 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 - Das Angebot einer kostenpflichtigen Einrichtung vor Ort entfällt.
   README (deutsch und englisch) und Datenschutzerklärung sind angepasst.
   Die Installation ohne Internet mit Vendor-Stand bleibt.
+- **Gesperrter Rechner:** Bisher verwarf VoiceWall ein laufendes Diktat,
+  sobald sich der Rechner sperrte. Jetzt geht nur das Mikrofon aus. Was
+  bis dahin gesprochen war, wird erkannt, gespeichert und liegt nach dem
+  Entsperren in der Zwischenablage. Von selbst sperrt sich der Rechner
+  während eines Diktats nicht mehr.
+- **„Ich höre zu“ erst bei laufendem Mikrofon.** Bis dahin zeigt das
+  Overlay, dass die Aufnahme noch startet.
+- **Maximale Genauigkeit (fp16) nur auf Macs mit Apple-Prozessor:** Auf
+  allen anderen Rechnern läuft dieses Modell ohne Grafikeinheit und damit
+  zu langsam.
+- **Overlay auf dem Bildschirm, auf dem Sie arbeiten,** statt immer auf
+  dem Hauptbildschirm.
+
+### Hinzugefügt
+
+- **Schalter für die Zeichensetzung.** Sind alle Schalter der Aufbereitung
+  aus, bleibt der Text, wie die Erkennung ihn geliefert hat.
+- **Rückfrage beim Beenden,** solange ein Diktat läuft oder noch
+  verschriftet wird. Beim Herunterfahren fragt VoiceWall nicht.
+
+### Behoben
+
+- **Mikrofon weg oder stumm:** Das Overlay meldet es sofort, statt bis zum
+  Stopp zu schweigen. Fällt die Erkennung aus, bleibt der schon erkannte
+  Text erhalten und wird gespeichert.
+- **Text im falschen Programm:** Dauert die Erkennung lange und Sie
+  arbeiten inzwischen woanders, fügt VoiceWall dort nichts mehr ein.
+- **Fehlende Stücke stehen im Diktat:** Ging unterwegs Ton verloren,
+  trägt die gespeicherte Datei einen Hinweis.
+- **Abkürzungen:** Nach „Dr.“, „gem.“, „max.“ und vielen weiteren
+  schreibt die Aufbereitung nicht mehr groß weiter.
+- **Lange Mails:** Bisher kam nur der Anfang im Mailprogramm an, ohne
+  Hinweis. Jetzt liegt der ganze Text in der Zwischenablage, und VoiceWall
+  bittet Sie, ihn einzufügen.
+- **Zwischenablage:** Nach dem Einfügen kommen auch Bilder und
+  formatierter Text zurück.
+- **Beschädigte Einstellungen:** Eine teilweise unlesbare Datei setzt
+  nicht mehr alles zurück. Was lesbar ist, gilt weiter, das Original
+  bleibt daneben liegen, und VoiceWall sagt Bescheid. Geschrieben wird die
+  Datei jetzt ganz oder gar nicht.
+- **Kontakte:** Ein CSV-Import bei unlesbarem Verzeichnis löschte die
+  vorhandenen Einträge. Er bricht jetzt ab.
+- **Windows-Setup:** Eine harmlose Warnung von npm brach die Installation
+  ab, weil Windows PowerShell 5.1 sie als Fehler wertete.
+- **Installation ohne Internet:** Ein Vendor-Stand für einen anderen
+  Rechnertyp enthielt nicht alle Pakete. Er wird jetzt vollständig erzeugt
+  und gleich ohne Netz erprobt. Passt er nicht zur Fassung, lädt das Setup
+  aus dem Internet oder sagt, was fehlt.
+
+### Sicherheit
+
+- **Veröffentlichung nur nach bestandener Prüfung:** Der Release-Ablauf
+  fährt vorher alle Tests und ersetzt ein ausgeliefertes Paket nie.
+- Die Setup-Skripte laufen auf frischen Rechnern mit Windows und macOS
+  automatisch ganz durch, mit und ohne Internet.
+- `docs/ACCESSIBILITY.md` beschreibt jetzt auch die Abfrage „Automation“
+  von macOS und den Wechsel zu anderen Programmen.
 
 ### Ausblick
 

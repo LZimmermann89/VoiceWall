@@ -20,6 +20,8 @@ const CAPTURE_CHANNELS = {
   pcm: 'capture:pcm',
   error: 'capture:error',
   started: 'capture:started',
+  stopped: 'capture:stopped',
+  lost: 'capture:lost',
 } as const;
 
 function subscribe(channel: string, listener: () => void): Unsubscribe {
@@ -45,6 +47,12 @@ const bridge: VoiceWallCaptureBridge = {
   },
   reportStarted: () => {
     ipcRenderer.send(CAPTURE_CHANNELS.started);
+  },
+  reportStopped: () => {
+    ipcRenderer.send(CAPTURE_CHANNELS.stopped);
+  },
+  reportLost: () => {
+    ipcRenderer.send(CAPTURE_CHANNELS.lost);
   },
   onStart: (listener) => subscribe(CAPTURE_CHANNELS.start, listener),
   onStop: (listener) => subscribe(CAPTURE_CHANNELS.stop, listener),

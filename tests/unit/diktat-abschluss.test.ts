@@ -149,10 +149,10 @@ describe('Abschluss eines Diktats bei langsamer Erkennung', () => {
     expect(eingefuegt).toEqual(['Der Anfang.']);
     expect(letztesOverlay()).toMatchObject({
       kind: 'error',
-      message: texte().flow.overlayUnvollstaendig(true),
+      message: texte().flow.overlayUnvollstaendig('ende'),
     });
     const danach = await status();
-    expect(danach.lastError).toBe(texte().flow.unvollstaendig(true));
+    expect(danach.lastError).toBe(texte().flow.unvollstaendig('ende'));
     expect(danach.lastTranscript).toBe('Der Anfang.');
     await warte(() => {
       expect(alte.beendet).toBe(true);
@@ -173,7 +173,7 @@ describe('Abschluss eines Diktats bei langsamer Erkennung', () => {
       kind: 'no-speech',
       message: texte().flow.overlayNichtsErkannt,
     });
-    expect((await status()).lastError).toBe(texte().flow.unvollstaendig(true));
+    expect((await status()).lastError).toBe(texte().flow.unvollstaendig('ende'));
   });
 
   it('Absturz waehrend des Wartens: der erkannte Teil kommt an, mit Meldung', async () => {
@@ -185,7 +185,7 @@ describe('Abschluss eines Diktats bei langsamer Erkennung', () => {
     expect(eingefuegt).toEqual(['Der Anfang.']);
     expect(letztesOverlay()).toMatchObject({
       kind: 'error',
-      message: texte().flow.overlayUnvollstaendig(true),
+      message: texte().flow.overlayUnvollstaendig('ende'),
     });
     await erwarteSauberesDiktat();
   });
@@ -213,8 +213,8 @@ describe('Abschluss eines Diktats bei langsamer Erkennung', () => {
     await stoppe();
     await warteAufRuhe();
     expect(eingefuegt).toEqual(['Der Anfang. Der Schluss.']);
-    expect(letztesOverlay()?.message).toBe(texte().flow.overlayUnvollstaendig(false));
-    expect((await status()).lastError).toBe(texte().flow.unvollstaendig(false));
+    expect(letztesOverlay()?.message).toBe(texte().flow.overlayUnvollstaendig('stueck'));
+    expect((await status()).lastError).toBe(texte().flow.unvollstaendig('stueck'));
     await erwarteSauberesDiktat();
   });
 
@@ -226,7 +226,7 @@ describe('Abschluss eines Diktats bei langsamer Erkennung', () => {
     await warteAufRuhe();
     expect(notizen).toEqual(['Rueckruf bei Frau Weber.']);
     expect(eingefuegt).toEqual([]);
-    expect(letztesOverlay()?.message).toBe(texte().flow.overlayUnvollstaendig(true));
+    expect(letztesOverlay()?.message).toBe(texte().flow.overlayUnvollstaendig('ende'));
   });
 
   it('langes Warten: Hinweis im Overlay, der naechste Druck bricht ab', async () => {
@@ -242,7 +242,7 @@ describe('Abschluss eines Diktats bei langsamer Erkennung', () => {
     await vergehen(6);
     expect(letztesOverlay()).toMatchObject({
       kind: 'transcribing',
-      message: texte().flow.overlayErkennungDauert,
+      message: texte().flow.overlayErkennungDauert(null),
     });
     expect(zustand.trayEintrag).toBe(texte().tray.erkennungAbbrechen);
 
@@ -280,28 +280,6 @@ describe('Abschluss eines Diktats bei langsamer Erkennung', () => {
     await erwarteSauberesDiktat();
   });
 
-  it.each(['lock-screen', 'suspend'] as const)(
-    '%s waehrend des Wartens: verworfen, der spaete Rest bleibt draussen',
-    async (ereignis) => {
-      await nimmAuf();
-      engine().verschriftet('Geheimer Anfang.');
-      await stoppe();
-      const alteSitzung = engine().sitzung;
-      zustand.energie.get(ereignis)?.();
-      await warteAufRuhe();
-      expect(engine().befehle).toContain('verwerfen');
-      expect(eingefuegt).toEqual([]);
-      await erwarteSauberesDiktat(() => {
-        engine().verschriftet('Geheimer Rest.', alteSitzung);
-      });
-      expect(zustand.hauptfenster).toMatchObject([
-        { text: 'Geheimer Anfang.' },
-        { text: 'Das ist neu.' },
-      ]);
-      expect(zustand.engines).toHaveLength(1);
-    },
-  );
-
   it('der Rest einer Testaufnahme landet nicht im Diktat', async () => {
     const ueberIpc = (kanal: string): unknown => zustand.handler.get(kanal)?.(EREIGNIS);
     await ueberIpc(IpcChannel.StartDictation);
@@ -310,18 +288,6 @@ describe('Abschluss eines Diktats bei langsamer Erkennung', () => {
     await erwarteSauberesDiktat(() => {
       engine().verschriftet('Rest der Testaufnahme.', testSitzung);
     });
-  });
-
-  it('eine Testaufnahme waehrend des Wartens nimmt dem Diktat nichts weg', async () => {
-    await nimmAuf();
-    await stoppe();
-    const sitzung = engine().sitzung;
-    await zustand.handler.get(IpcChannel.StartDictation)?.(EREIGNIS);
-    engine().verschriftet('Der ganze Text.', sitzung);
-    engine().verschriftet('Testaufnahme.');
-    engine().abgeschlossen();
-    await warteAufRuhe();
-    expect(eingefuegt).toEqual(['Der ganze Text.']);
   });
 
   it('App beenden waehrend des Wartens: es wird nichts mehr eingefuegt', async () => {

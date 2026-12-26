@@ -30,9 +30,17 @@ welcome (see the test guide `docs/TESTLEITFADEN.md`, English version:
   SendKeys), and a copy button as the resilience path: the text is
   never lost. After insertion the clipboard is restored to its
   previous content (can be switched off); if the user copied something
-  themselves in the meantime, their content is left untouched. If the
-  machine locks or suspends, a running dictation is aborted and the
-  audio is discarded rather than transcribed.
+  themselves in the meantime, their content is left untouched. Images
+  and formatted text come back as well.
+- **No dictation gets lost along the way:** "I am listening" appears only
+  once the microphone is really recording; if it fails or is muted, the
+  overlay says so at once. During a dictation the machine does not lock by
+  itself. If you lock it, the microphone goes off; what was said until
+  then is still transcribed, saved, and waits in the clipboard after you
+  unlock. If a transcription took long and you are already working in
+  another program, VoiceWall inserts nothing there, the text waits in the
+  clipboard. Quitting in the middle of a dictation asks first. If a piece
+  is missing in spite of all this, the dictation itself says so.
 - **Dictate a mail:** if the dictation begins with "Write a mail to Lars
   with the following text: …", the name is looked up in the company's
   contact directory and a ready-made compose window opens in your default
@@ -41,7 +49,10 @@ welcome (see the test guide `docs/TESTLEITFADEN.md`, English version:
   subject …". The recipient address comes **solely from the directory**,
   never from the spoken text: a misheard address would be a mail to a
   stranger. If the name is unknown or ambiguous, nothing happens beyond a
-  message, and the text stays in the clipboard. The directory lives
+  message, and the text stays in the clipboard. If the text is too long to
+  be handed to the mail program, the mail opens without it; the complete
+  text is then in the clipboard and VoiceWall asks you to paste it. The
+  directory lives
   auditable in the company folder (`.voicewall/kontakte.json`),
   deliberately separate from the specialist dictionary because these are
   personal data. Off by default.
@@ -117,9 +128,10 @@ welcome (see the test guide `docs/TESTLEITFADEN.md`, English version:
   auditable dictionary (`.voicewall/vokabular.json`) with terms as
   local recognition context and a deterministic replacement list for
   frequent mistranscriptions, plus purely rule-based processing
-  (punctuation sharpening, a filler-word filter that can be switched
-  off, optional voice commands) without a model and without any
-  external call. Replacements that actually fired are recorded per
+  (punctuation, a filler-word filter, optional voice commands) without
+  a model and without any external call. Every rule has its own switch;
+  with all of them off, the text stays exactly as recognised.
+  Replacements that actually fired are recorded per
   dictation in the front-matter evidence and shown in the detail
   view: evidence over claims down to the text processing.
 - **Export:** Markdown with header data, Markdown without header data,
@@ -243,7 +255,7 @@ Details on the reporting channel for vulnerabilities: `SECURITY.md`
   reasons (UIPI); the copy button covers this.
 - **Resources:** about 3 GB of free disk space (app, Node runtime,
   models); the default model Q5_0 runs from 8 GB RAM, fp16 is offered
-  from 16 GB RAM and 6 cores.
+  on Macs with Apple silicon from 16 GB RAM and 6 cores.
 - **Self-installation and development:** Node.js 26 (see `.nvmrc`,
   `engines` pinned), npm 11. For the download source see
   Installation. Only the on-site installation with a prepared vendor
@@ -320,10 +332,14 @@ no preinstalled Node there. In advance, a vendor bundle is prepared
 on a machine with internet access and Node 26
 (`node scripts/prepare-vendor.mjs`): portable Node, npm cache,
 Electron binary and models, all SHA-256-anchored in
-`install/lib/checksums.json`. At the customer's site, the same setup
-script then uses the portable Node runtime from `vendor/`, `npm ci`
-runs offline against the vendor cache, and the models are copied with
-verification.
+`install/lib/checksums.json`. For a different type of machine,
+`--platform` names the target, for example `--platform win32-x64` on a
+Mac; at the end the script rehearses the installation without a network
+itself. At the customer's site, the same setup script then uses the
+portable Node runtime from `vendor/`, `npm ci` runs offline against the
+vendor cache, and the models are copied with verification. A vendor
+bundle is valid for exactly the version it was created with: recreate it
+after every update.
 
 ### Uninstallation
 

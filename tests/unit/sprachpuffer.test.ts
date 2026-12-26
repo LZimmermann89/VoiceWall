@@ -506,6 +506,24 @@ describe('Sprachpuffer an der Höchstlänge', () => {
   });
 });
 
+describe('Sprachpuffer: Rückstand', () => {
+  it('zählt wartenden, gepufferten und gerade verschrifteten Ton', async () => {
+    const gemessen: number[] = [];
+    const t = aufbau(() => {
+      gemessen.push(t.puffer.rueckstandMs());
+    });
+    expect(t.puffer.rueckstandMs()).toBe(0);
+    for (const k of [1, 2, 3, 0, 0]) t.puffer.push(ton(k));
+    expect(t.puffer.rueckstandMs(), 'alles wartet noch').toBe(500);
+    await t.fertig();
+    expect(gemessen[0], 'in Arbeit').toBeGreaterThanOrEqual(300);
+    for (const k of [4, 5]) t.puffer.push(ton(k));
+    t.flush();
+    await t.fertig();
+    expect(t.puffer.rueckstandMs()).toBe(0);
+  });
+});
+
 describe('Sprachpuffer verwerfen', () => {
   it('nullt sofort auch wartende Chunks und liefert keinen Text mehr', async () => {
     const chunks: Int16Array[] = [];

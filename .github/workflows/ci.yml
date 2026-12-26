@@ -1,8 +1,15 @@
 name: CI
 
+# Bei Tags laeuft diese Pruefung nicht von selbst: release.yml ruft sie auf.
 on:
   push:
+    branches:
+      - '**'
   pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   ci:
@@ -131,7 +138,7 @@ jobs:
           PLIST="$APP/Contents/Info.plist"
           BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
           test "$BUNDLE_ID" = "de.der-ki-auditor.voicewall" || { echo "FEHLER: Bundle-ID ist $BUNDLE_ID"; exit 1; }
-          /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$PLIST" | grep -q 'ausschliesslich lokal' || { echo 'FEHLER: NSMicrophoneUsageDescription fehlt oder falsch'; exit 1; }
+          /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$PLIST" | grep -q 'ausschließlich lokal' || { echo 'FEHLER: NSMicrophoneUsageDescription fehlt oder falsch'; exit 1; }
           test -f "$APP/Contents/Resources/icon.icns" || { echo 'FEHLER: icon.icns fehlt'; exit 1; }
           find "$APP/Contents/Resources/app.asar.unpacked" -name '*.node' | grep -q . || { echo 'FEHLER: keine entpackte .node im Bundle'; exit 1; }
           for DATEI in LICENSE NOTICE THIRD_PARTY_LICENSES.md electron/LICENSE electron/LICENSES.chromium.html; do

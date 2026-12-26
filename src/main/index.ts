@@ -6,14 +6,16 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, globalShortcut, session } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, powerMonitor, session } from 'electron';
 import { APP_VERSION } from './app-version';
+import { createBeendenWaechter } from './beenden';
 import { readGlobalConfig } from './config/config-store';
 import { GlobalConfigWriter } from './config/config-writer';
 import { DictationFlowController } from './dictation/flow-controller';
-import { setUiLanguage } from './i18n';
+import { setUiLanguage, texte } from './i18n';
 import { registerIpcHandlers } from './ipc/handlers';
 import { createLogger, type Logger } from './log/logger';
+import { createVordergrundAbfrage } from './paste/vordergrund';
 import { CompanyManager } from './storage/companies';
 import { resolveDesktopDir } from './storage/paths';
 import { localStorageBaseDir } from './storage/sync-detection';
@@ -193,8 +195,34 @@ if (!hasSingleInstanceLock) {
     openMainWindow();
   });
 
+  // Mitten in einem Diktat erst nachfragen, sonst waere der Text weg.
+  const beenden = createBeendenWaechter({
+    istBeschaeftigt: () => flowController?.istBeschaeftigt ?? false,
+    frage: async () => {
+      // Der Dialog nimmt dem Zielprogramm den Fokus.
+      flowController?.zielPruefen();
+      const t = texte().beenden;
+      const { response } = await dialog.showMessageBox({
+        type: 'question',
+        message: t.meldung,
+        detail: t.detail,
+        buttons: [t.fertigstellen, t.verwerfen],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      return response === 1;
+    },
+    beende: () => {
+      app.quit();
+    },
+  });
+
   // Engine-Kind geordnet beenden, bevor die App schliesst.
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
+    if (!beenden.darfBeenden()) {
+      event.preventDefault();
+      return;
+    }
     flowController?.shutdown();
     flowController = null;
     void orchestrator?.shutdown();
@@ -206,11 +234,19 @@ if (!hasSingleInstanceLock) {
   });
 
   void app.whenReady().then(async () => {
+    // Faehrt der Rechner herunter, haelt VoiceWall ihn nicht mit einer Frage auf.
+    powerMonitor.on('shutdown', () => {
+      beenden.ohneFrage();
+    });
     const logger = createLogger(app.getPath('userData'));
     // UI-Sprache des Main-Katalogs VOR jeder weiteren Registrierung setzen:
     // eine zentrale Stelle beim Start; danach aktualisiert
     // nur noch der config:set-ui-language-Handler (FlowController).
-    setUiLanguage((await readGlobalConfig(app.getPath('userData'), logger)).uiSprache);
+    const einstellungen = { beschaedigt: false };
+    const config = await readGlobalConfig(app.getPath('userData'), logger, () => {
+      einstellungen.beschaedigt = true;
+    });
+    setUiLanguage(config.uiSprache);
     registerIpcHandlers();
     hardenPermissions(logger);
     orchestrator = new DictationOrchestrator({
@@ -276,6 +312,7 @@ if (!hasSingleInstanceLock) {
       configWriter,
       orchestrator,
       companies: companyManager,
+      vordergrund: createVordergrundAbfrage(process.platform),
       openMainWindow,
       quitApp: () => {
         app.quit();
@@ -283,6 +320,9 @@ if (!hasSingleInstanceLock) {
       enableTestIpc: isTestIpcEnabled(),
     });
     await flowController.init();
+    if (einstellungen.beschaedigt) {
+      orchestrator.reportFlowError(texte().einstellungenBeschaedigt);
+    }
     // Frisch registrierte Statusanteile (Hotkey, Accessibility) anzeigen.
     orchestrator.notifyStatusChanged();
 

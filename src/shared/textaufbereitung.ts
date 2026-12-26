@@ -9,11 +9,13 @@
  * ist reine String-Verarbeitung ohne Modell und ohne Netz.
  *
  * Pipeline (aufbereitenText):
- *   1. Interpunktions-Nachschaerfung (immer an, konservativ),
+ *   1. Interpunktions-Nachschaerfung (Schalter, Default AN, konservativ),
  *   2. Fuellwoerter-Filter (Schalter, Default AN),
  *   3. Sprachkommandos (Schalter, Default AUS, bewusst Opt-in),
  *   4. Interpunktions-Nachlauf (raeumt Leerraum/Grossschreibung auf, die
- *      Schritt 2/3 hinterlassen; alle Regeln sind idempotent).
+ *      Schritt 2/3 hinterlassen; alle Regeln sind idempotent). Ist Regel 1
+ *      aus, ordnet er nur Leerzeichen; sind alle Regeln aus, bleibt der Text,
+ *      wie die Erkennung ihn geliefert hat.
  *
  * Bekannte, ehrlich dokumentierte Grenzen:
  * - Wortdopplungs-Filter: "das das" wird zu "das". Seltene legitime direkte
@@ -44,6 +46,8 @@ import type { DictationLanguage } from './schema';
 
 /** Schalter der Aufbereitung (globale Konfiguration). */
 export interface AufbereitungOptions {
+  /** Leerzeichen nach Satzzeichen ergaenzen und nach Satzenden gross schreiben. */
+  readonly zeichensetzung: boolean;
   /** Nur Fuellwoerter ("aeh", "aehm", ...) entfernen. */
   readonly fuellwoerterEntfernen: boolean;
   /**
@@ -59,11 +63,12 @@ export interface AufbereitungOptions {
 }
 
 /**
- * Standardwerte der Schalter: Fuellwoerter AN, Wortdopplungs-Kollaps AUS (er
+ * Standardwerte der Schalter: Zeichensetzung und Fuellwoerter AN, Wortdopplungs-Kollaps AUS (er
  * faelscht Inhalt), Kommandos AUS.
  */
 export function defaultAufbereitungOptions(): AufbereitungOptions {
   return {
+    zeichensetzung: true,
     fuellwoerterEntfernen: true,
     wortdopplungenEntfernen: false,
     sprachkommandos: false,
@@ -71,29 +76,52 @@ export function defaultAufbereitungOptions(): AufbereitungOptions {
 }
 
 /**
- * Haeufige deutsche Abkuerzungen, nach denen ein Punkt KEIN Satzende ist
- * (bewusst kleine, konservative Liste; nur fuer die Grossschreibungs-Regel).
+ * Haeufige deutsche und englische Abkuerzungen, nach denen ein Punkt KEIN
+ * Satzende ist (nur fuer die Grossschreibungs-Regel). Im Zweifel gehoert ein
+ * Eintrag hinein: Ein klein gebliebener Satzanfang stoert weniger als ein
+ * falsch gross geschriebenes Wort. Einzelne Buchstaben ("z. B.") schuetzt die
+ * Regel ohnehin.
  */
-const ABKUERZUNGEN = new Set([
-  'bzw',
-  'usw',
-  'ggf',
-  'inkl',
-  'exkl',
-  'evtl',
-  'ca',
-  'vgl',
-  'bspw',
-  'etc',
-  'sog',
-  'zzgl',
-  'abs',
-  'nr',
-  'str',
-]);
+const ABKUERZUNGEN = new Set(
+  [
+    // Allgemein
+    'abb abk abt allg anh anm art aufl ausg ausschl az bd beil bes best betr bez bspw bzgl bzw ca',
+    'dgl ebd einschl engl entspr erg etc etw evtl exkl ff geb geg gegr gem gepl gesch gest gez ggf',
+    'ggü hl hrsg inkl insb insbes jh jhd kath kap kfm lat lfd lt ltd max mdl mind min mio mrd mtl',
+    'nachm nr orig pos rd ref resp sek sog std str tab tel tgl ugs urspr usf usw var verf verh vgl',
+    'vors vorm vorr ziff zit zssg ztr zus zzgl zzt zw',
+    // Titel und Anrede
+    'dipl dr fam fr frl habil hr hrn ing jr jur mag med mr mrs ms nat paed päd pharm phil prof rer',
+    'soz sr st techn vet',
+    // Recht und Kanzlei
+    'abs alt aufh begr beschl gerichtl hs nrn rn rspr rz urt verb zust',
+    // Praxis und Pflege
+    'amb anw bds bzgl chron diagn dos klin li lig morph obj op pat path präop postop re rezid stat',
+    'subj tbl therap unauff',
+    // Englisch
+    'approx corp dept est fig inc incl no vs',
+  ]
+    .join(' ')
+    .split(' '),
+);
+
+/** Leerraum ordnen: keine Woerter, keine Satzzeichen veraendern. */
+function ordneLeerraum(text: string): string {
+  return (
+    text
+      // Leerraum um Zeilenumbrueche: Umbrueche bleiben erhalten (Sprachkommandos).
+      .replace(/[ \t]*\n[ \t]*/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      // Doppelte Leerzeichen/Tabs zusammenziehen.
+      .replace(/[ \t]{2,}/g, ' ')
+      // Leerzeichen vor Satzzeichen entfernen ("Hallo ." -> "Hallo.").
+      .replace(/ +([.,!?;:])/g, '$1')
+  );
+}
 
 /**
- * Interpunktions-Nachschaerfung (Regel 1, immer an, bewusst konservativ):
+ * Interpunktions-Nachschaerfung (Regel 1, Schalter zeichensetzung, Default AN,
+ * bewusst konservativ):
  * - Leerraum um Zeilenumbrueche normalisieren, mehr als eine Leerzeile kappen,
  * - doppelte Leerzeichen zusammenziehen,
  * - Leerzeichen VOR Satzzeichen entfernen,
@@ -107,14 +135,7 @@ const ABKUERZUNGEN = new Set([
  *   unveraendert (Abkuerzung bzw. Ordinalzahl, kein sicherer Satzanfang).
  */
 export function schaerfeInterpunktion(text: string): string {
-  let result = text;
-  // Leerraum um Zeilenumbrueche: Umbrueche bleiben erhalten (Sprachkommandos).
-  result = result.replace(/[ \t]*\n[ \t]*/g, '\n');
-  result = result.replace(/\n{3,}/g, '\n\n');
-  // Doppelte Leerzeichen/Tabs zusammenziehen.
-  result = result.replace(/[ \t]{2,}/g, ' ');
-  // Leerzeichen vor Satzzeichen entfernen ("Hallo ." -> "Hallo.").
-  result = result.replace(/ +([.,!?;:])/g, '$1');
+  let result = ordneLeerraum(text);
   // Fehlendes Leerzeichen nach Komma/Semikolon/Doppelpunkt, nicht in Zahlen.
   result = result.replace(/(?<![0-9])([,;:])(?=\p{L})/gu, '$1 ');
   // Fehlendes Leerzeichen nach Satzende: nur Wortende (>= 2 Buchstaben)
@@ -468,7 +489,13 @@ export function aufbereitenText(
   options: AufbereitungOptions,
   sprache: DictationLanguage = 'de',
 ): string {
-  let result = schaerfeInterpunktion(text);
+  const ordne = options.zeichensetzung ? schaerfeInterpunktion : ordneLeerraum;
+  const aendertWoerter =
+    options.fuellwoerterEntfernen || options.wortdopplungenEntfernen || options.sprachkommandos;
+  if (!options.zeichensetzung && !aendertWoerter) {
+    return text.trim();
+  }
+  let result = ordne(text);
   if (options.fuellwoerterEntfernen) {
     result = entferneFuellwoerter(result, sprache);
   }
@@ -480,6 +507,6 @@ export function aufbereitenText(
   }
   // Nachlauf: raeumt Leerraum und Grossschreibung auf, die die Schritte 2/3
   // hinterlassen (idempotent, deterministisch).
-  result = schaerfeInterpunktion(result);
+  result = ordne(result);
   return result.trim();
 }

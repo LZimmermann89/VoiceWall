@@ -177,12 +177,15 @@ export function DiktatView(props: DiktatViewProps): ReactElement {
   const modelsReady = status?.modelsReady ?? false;
   const engineReady = status?.engineReady ?? false;
   const dictationActive = status?.dictationActive ?? false;
+  // Diktat und Testaufnahme teilen sich das Mikrofon: Die Knoepfe ruhen so lange.
+  const diktatLaeuft = (status?.flowState ?? 'idle') !== 'idle';
   const hotkey = status?.hotkey ?? null;
   const notizHotkey = status?.notizHotkey ?? null;
   const accessibility = status?.accessibility ?? 'not-applicable';
   const lastTranscript = status?.lastTranscript ?? null;
   const clipboardRestoreEnabled = status?.clipboardRestoreEnabled ?? true;
   const aufbereitung = status?.aufbereitung ?? {
+    zeichensetzung: true,
     fuellwoerterEntfernen: true,
     wortdopplungenEntfernen: false,
     sprachkommandos: false,
@@ -476,14 +479,14 @@ export function DiktatView(props: DiktatViewProps): ReactElement {
           </button>
           <button
             type="button"
-            disabled={busy || !engineReady || dictationActive}
+            disabled={busy || !engineReady || dictationActive || diktatLaeuft}
             onClick={() => void runAction(() => window.voicewall.startDictation())}
           >
             {t.testaufnahmeStarten}
           </button>
           <button
             type="button"
-            disabled={busy || !dictationActive}
+            disabled={busy || !dictationActive || diktatLaeuft}
             onClick={() => void runAction(() => window.voicewall.stopDictation())}
           >
             {t.testaufnahmeStoppen}
@@ -518,6 +521,25 @@ export function DiktatView(props: DiktatViewProps): ReactElement {
           <h3>{t.abschnittWoerterbuch}</h3>
         </div>
         <p className="notice">{t.woerterbuchHinweis}</p>
+        <div className="actions">
+          <label className="switch-row">
+            <input
+              type="checkbox"
+              data-testid="switch-zeichensetzung"
+              checked={aufbereitung.zeichensetzung}
+              disabled={busy}
+              onChange={(event) =>
+                void runAction(() =>
+                  window.voicewall.setAufbereitung({
+                    ...aufbereitung,
+                    zeichensetzung: event.target.checked,
+                  }),
+                )
+              }
+            />{' '}
+            {t.zeichensetzungLabel}
+          </label>
+        </div>
         <div className="actions">
           <label className="switch-row">
             <input

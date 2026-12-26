@@ -24,6 +24,14 @@ function fakeClipboard(initial: string): ClipboardLike & { writes: string[] } {
       writes.push(text);
       return Promise.resolve();
     },
+    merke: () => {
+      const gemerkt = content;
+      return Promise.resolve(() => {
+        content = gemerkt;
+        writes.push(gemerkt);
+        return Promise.resolve();
+      });
+    },
   };
 }
 
@@ -135,6 +143,16 @@ describe('runClipboardSequence', () => {
         content = text;
         ablauf.push(`geschrieben: ${text}`);
       },
+      merke: async () => {
+        await spaeter();
+        const gemerkt = content;
+        ablauf.push(`gemerkt: ${gemerkt}`);
+        return async () => {
+          await spaeter();
+          content = gemerkt;
+          ablauf.push(`zurueck: ${gemerkt}`);
+        };
+      },
     };
 
     const result = await runClipboardSequence('Diktat-Text', OPTIONS, {
@@ -148,11 +166,11 @@ describe('runClipboardSequence', () => {
 
     await expect(result.restore).resolves.toBe('restored');
     expect(ablauf).toEqual([
-      'gelesen: alter Inhalt',
+      'gemerkt: alter Inhalt',
       'geschrieben: Diktat-Text',
       'eingefuegt',
       'gelesen: Diktat-Text',
-      'geschrieben: alter Inhalt',
+      'zurueck: alter Inhalt',
     ]);
     expect(content).toBe('alter Inhalt');
   });
@@ -162,6 +180,7 @@ describe('runClipboardSequence', () => {
     const clipboard: ClipboardLike = {
       readText: () => Promise.resolve('alter Inhalt'),
       writeText: () => Promise.reject(new Error('Zwischenablage gesperrt')),
+      merke: () => Promise.resolve(() => Promise.resolve()),
     };
 
     await expect(

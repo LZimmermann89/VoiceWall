@@ -38,3 +38,11 @@ test`. The CI additionally checks on three platforms, including
 supply-chain gates. German interface texts use real umlauts; every
 user-visible message exists in both languages (see
 `src/shared/i18n/`).
+
+If you work on the setup scripts, on `scripts/` or on the dependencies,
+please also look at the "Setup-Probe" workflow after the push: it
+installs VoiceWall on fresh machines with Windows and macOS, once over
+the internet and once without a network. Changes to recording,
+recognition or models are checked by `npm run wer` on a Mac with the
+models installed: it has a dictation of several minutes read aloud and
+compares the recognised text word for word.

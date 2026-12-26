@@ -4,6 +4,8 @@ name: Release
 # (workflow_dispatch) oder ueber einen Versions-Tag. Erzeugt ein tar.gz der
 # gebauten App plus ein Ed25519-signiertes Manifest und haengt beides an ein
 # GitHub-Release. Der private Signier-Schluessel liegt als Secret MANIFEST_SIGN_KEY.
+# Veroeffentlicht wird nur, was die ganze Pruefung (ci.yml) bestanden hat, und
+# jede Version genau einmal: Ein ausgeliefertes Paket aendert sich nie mehr.
 
 on:
   workflow_dispatch:
@@ -12,10 +14,45 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
+
+# Zwei Laeufe zugleich koennten dieselbe Version doppelt anlegen.
+concurrency:
+  group: release
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      wert: ${{ steps.version.outputs.wert }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version ist neu, passt zum Tag und steht in der Aenderungsliste
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          WERT="$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$WERT" ]; then
+            echo "FEHLER: Tag $GITHUB_REF_NAME, aber package.json nennt $WERT"; exit 1
+          fi
+          VORHANDEN="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+          if grep -qxF "v$WERT" <<<"$VORHANDEN"; then
+            echo "FEHLER: v$WERT ist schon veroeffentlicht. Bitte die Version in package.json erhoehen."; exit 1
+          fi
+          node scripts/versionshinweise.mjs "$WERT" >/dev/null
+          echo "wert=$WERT" >> "$GITHUB_OUTPUT"
+
+  pruefung:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
   macos-arm64:
+    needs: [version, pruefung]
+    permissions:
+      contents: write
     # Derselbe Runner wie im Job package-macos der ci.yml: Dort wird das Paket
     # bei jedem Push gebaut und geprueft.
     runs-on: macos-latest
@@ -46,10 +83,6 @@ jobs:
           grep -q 'Identifier=de.der-ki-auditor.voicewall' <<<"$SIGNATUR" || { echo 'FEHLER: Signatur-Identifier falsch'; exit 1; }
           codesign --verify --deep --strict "$APP"
           echo 'OK: Ad-hoc-Signatur verifiziert'
-
-      - name: Version ermitteln
-        id: version
-        run: echo "wert=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: App einsammeln und archivieren
         id: archiv
@@ -92,7 +125,7 @@ jobs:
             --werkzeug voicewall \
             --quelle ${{ github.repository }} \
             --commit ${{ github.sha }} \
-            --paketVersion "${{ steps.version.outputs.wert }}" \
+            --paketVersion "${{ needs.version.outputs.wert }}" \
             --ausgabe manifest-macos-arm64.json \
             --artefakt "macos-arm64:${{ steps.archiv.outputs.name }}"
 
@@ -109,16 +142,19 @@ jobs:
             console.log("Selbstpruefung ok: Manifest passt zum Archiv.");
           '
 
-      - name: Release anlegen oder ergaenzen
+      # Anlegen und Hochladen in einem Aufruf: Sichtbar wird das Release erst,
+      # wenn beide Dateien oben sind. Auch ein Release-Kandidat bleibt fuer
+      # GitHub "Latest" (keine Kennzeichnung --prerelease), weil genau das
+      # abgerufen wird; dass es einer ist, sagen Titel und Text.
+      - name: Release anlegen
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.wert }}
         run: |
           set -euo pipefail
-          TAG="v${{ steps.version.outputs.wert }}"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --target "${{ github.sha }}" \
-              --title "VoiceWall $TAG" \
-              --notes "Signiertes Paket fuer Der KI-Auditor Cockpit."
-          fi
-          gh release upload "$TAG" \
-            "${{ steps.archiv.outputs.name }}" manifest-macos-arm64.json --clobber
+          node scripts/versionshinweise.mjs "$VERSION" > hinweise.md
+          TITEL="VoiceWall v$VERSION"
+          case "$VERSION" in *-*) TITEL="$TITEL (Vorabfassung)" ;; esac
+          gh release create "v$VERSION" --target "$GITHUB_SHA" \
+            --title "$TITEL" --notes-file hinweise.md \
+            "${{ steps.archiv.outputs.name }}" manifest-macos-arm64.json

@@ -5,9 +5,9 @@
 # und-Ausfuehren; alle externen Artefakte werden gegen
 # install/lib/checksums.json (SHA-256) verifiziert.
 #
-# Hinweis: Die Windows-Ausfuehrung ist deklariert und syntaxgeprueft; der
-# vollstaendige Trockenlauf auf einer Windows-Referenzmaschine steht als
-# dokumentierter offener Punkt in docs/ON-SITE-PROTOKOLL.md.
+# Gedacht fuer Windows PowerShell 5.1 (die auf jedem Windows vorhandene
+# Fassung, die auch der Wrapper startet). Den ganzen Durchlauf damit faehrt
+# .github/workflows/setup-probe.yml auf einem frischen Windows.
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -25,10 +25,16 @@ $BundleName = 'VoiceWall'
 New-Item -ItemType Directory -Force -Path $StateDir, $LogDir | Out-Null
 $LogFile = Join-Path $LogDir ("install-{0}.log" -f (Get-Date -Format 'yyyy-MM-ddTHH-mm-ss'))
 
+# npm schreibt UTF-8; ohne diese Zeile liest PowerShell es in der alten
+# DOS-Kodierung. Ohne eigenes Konsolenfenster ist die Einstellung nicht moeglich.
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
+# Windows PowerShell 5.1 bietet HTTPS-Servern sonst je nach System nur altes TLS an.
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
 function Write-Log {
     param([string]$Message)
     Write-Host $Message
-    Add-Content -Path $LogFile -Value ("[{0}] {1}" -f (Get-Date -Format 'o'), $Message)
+    Add-Content -Path $LogFile -Encoding UTF8 -Value ("[{0}] {1}" -f (Get-Date -Format 'o'), $Message)
 }
 
 function Stop-WithError {
@@ -41,6 +47,26 @@ function Stop-WithError {
 function Get-Sha256 {
     param([string]$Path)
     (Get-FileHash -Algorithm SHA256 -Path $Path).Hash.ToLowerInvariant()
+}
+
+# Startet ein Programm, schreibt seine Ausgabe ins Protokoll und liefert den
+# Exitcode; NUR der entscheidet, ob es geklappt hat. Windows PowerShell 5.1
+# macht aus jeder Zeile auf der Fehlerausgabe einen Fehler, und mit 'Stop'
+# braeche schon eine harmlose npm-Warnung die Installation ab. npm immer als
+# npm.cmd aufrufen: "npm" allein waere hier das Skript npm.ps1.
+function Invoke-Programm {
+    param([string]$Programm, [string[]]$Argumente)
+    $ErrorActionPreference = 'Continue'
+    & $Programm @Argumente 2>&1 | ForEach-Object { Add-Content -Path $LogFile -Encoding UTF8 -Value "$_" }
+    return $LASTEXITCODE
+}
+
+# Liest einen Wert aus checksums.json; '' heisst: nicht hinterlegt.
+function Get-Hinterlegt {
+    param([string]$Abschnitt, [string]$Name)
+    $Eintrag = $Checksums.$Abschnitt.PSObject.Properties[$Name]
+    if ($null -eq $Eintrag) { return '' }
+    return ([string]$Eintrag.Value).ToLowerInvariant()
 }
 
 $Checksums = Get-Content -Raw -Path $ChecksumsFile | ConvertFrom-Json
@@ -108,12 +134,12 @@ if ($NodeOk) {
     if ($null -eq $NodeZip) {
         Stop-WithError "Node >=26 <27 fehlt und es liegt kein Vendor-Stand unter vendor\node-runtime\. Fuer die Selbst-Installation bitte Node 26 installieren: https://nodejs.org/en/download aufrufen und dort ausdruecklich Version 26 ('Current') als Windows-Installer (.msi) waehlen; der vorausgewaehlte Standard-Button liefert die aeltere LTS-Version, die dieser Preflight ablehnt. Danach dieses Skript erneut ausfuehren. Der Vendor-Weg ueber scripts/prepare-vendor.mjs ist der Dienstleistungsweg fuer die Offline-Vor-Ort-Installation und setzt seinerseits eine Maschine mit Node 26 voraus."
     }
-    $Expected = $Checksums.nodeRuntime.($NodeZip.Name)
-    if ([string]::IsNullOrEmpty($Expected)) {
+    $Expected = Get-Hinterlegt 'nodeRuntime' $NodeZip.Name
+    if ($Expected -eq '') {
         Stop-WithError "Fuer $($NodeZip.Name) ist keine SHA-256 in checksums.json hinterlegt."
     }
     $Actual = Get-Sha256 $NodeZip.FullName
-    if ($Actual -ne $Expected.ToLowerInvariant()) {
+    if ($Actual -ne $Expected) {
         Stop-WithError "SHA-256-Mismatch fuer $($NodeZip.Name) (erwartet $Expected, tatsaechlich $Actual)."
     }
     $NodeDirName = [System.IO.Path]::GetFileNameWithoutExtension($NodeZip.Name)
@@ -129,7 +155,7 @@ if ($NodeOk) {
     $env:PATH = "$TargetDir;$env:PATH"
     Write-Log ("  Prozesslokaler PATH gesetzt; node --version: {0}." -f (& node --version))
 }
-Write-Log ("  npm-Version: {0}." -f (& npm --version))
+Write-Log ("  npm-Version: {0}." -f (& npm.cmd --version))
 
 # ---------------------------------------------------------------------------
 # Schritt 3: Skript-Haertung (.npmrc)
@@ -169,23 +195,26 @@ if ($DepsCurrent) {
 } else {
     # Niemals --omit=optional (prebuilt Whisper-Binaries sind optionalDependencies).
     $VendorCache = Join-Path $RepoDir 'vendor\npm-cache'
+    $Installiert = $false
     if (Test-Path $VendorCache) {
-        Write-Log '  Vendor-Cache gefunden: npm ci --offline --cache vendor/npm-cache --prefer-offline ...'
-        & npm ci --offline --cache $VendorCache --prefer-offline *>> $LogFile
-    } else {
-        Write-Log '  Kein Vendor-Cache: npm ci (online) ...'
-        & npm ci *>> $LogFile
+        Write-Log '  Vendor-Cache gefunden: npm ci --offline --cache vendor/npm-cache ...'
+        $Installiert = (Invoke-Programm 'npm.cmd' @('ci', '--offline', '--cache', $VendorCache)) -eq 0
+        if (-not $Installiert) {
+            Write-Log '  Der Vendor-Cache passt nicht zu dieser Fassung von VoiceWall: weiter ueber das Internet.'
+        }
     }
-    if ($LASTEXITCODE -ne 0) {
-        Stop-WithError 'npm ci fehlgeschlagen (Details im Log).'
+    if (-not $Installiert) {
+        Write-Log '  npm ci (online gegen die npm-Registry) ...'
+        if ((Invoke-Programm 'npm.cmd' @('ci')) -ne 0) {
+            Stop-WithError 'npm ci fehlgeschlagen (Details im Log). Bitte die Internetverbindung pruefen. Ohne Internet braucht es einen Vendor-Stand, der mit genau dieser Fassung erzeugt wurde (node scripts/prepare-vendor.mjs --platform win32-x64).'
+        }
     }
     Set-Content -Path $DepsMarker -Value $LockSha -NoNewline
     Write-Log '  npm ci abgeschlossen, Marker geschrieben.'
 }
 
 Write-Log '  Verifiziere prebuilt native Binaries (SHA-256) und binding.gyp-Freiheit ...'
-& node (Join-Path $RepoDir 'scripts\verify-checksums.mjs') *>> $LogFile
-if ($LASTEXITCODE -ne 0) {
+if ((Invoke-Programm 'node' @((Join-Path $RepoDir 'scripts\verify-checksums.mjs'))) -ne 0) {
     Stop-WithError 'Die Supply-Chain-Pruefung (scripts/verify-checksums.mjs) ist fehlgeschlagen. node_modules loeschen und npm ci erneut ausfuehren.'
 }
 Write-Log '  Supply-Chain-Pruefung bestanden (plattformrichtige .node vorhanden).'
@@ -200,8 +229,7 @@ if (-not (Test-Path (Join-Path $RepoDir 'node_modules\electron\dist'))) {
     } else {
         Write-Log '  Electron-Binary fehlt: lade es einmalig (electron install.js) ...'
     }
-    & node (Join-Path $RepoDir 'node_modules\electron\install.js') *>> $LogFile
-    if ($LASTEXITCODE -ne 0) {
+    if ((Invoke-Programm 'node' @((Join-Path $RepoDir 'node_modules\electron\install.js'))) -ne 0) {
         Stop-WithError 'Electron-Binary konnte nicht bereitgestellt werden (Details im Log). Vendor-Stand pruefen oder Internet bereitstellen.'
     }
     Remove-Item Env:\electron_config_cache -ErrorAction SilentlyContinue
@@ -232,8 +260,7 @@ if ($BuildCurrent) {
     Write-Log '  Quellen unveraendert und gepackte App vorhanden: Build uebersprungen.'
 } else {
     Write-Log '  npm run package (electron-vite build + electron-builder --dir) ...'
-    & npm run package *>> $LogFile
-    if ($LASTEXITCODE -ne 0) {
+    if ((Invoke-Programm 'npm.cmd' @('run', 'package')) -ne 0) {
         Stop-WithError 'Build/Packaging fehlgeschlagen (Details im Log).'
     }
     if (-not (Test-Path $AppExe)) {
@@ -252,8 +279,7 @@ Write-Log 'Schritt 6/8: Verifikation (Audit, SBOM, Modelle).'
 
 $AuditWarnung = ''
 if ($Online) {
-    & npm audit --audit-level=high *>> $LogFile
-    if ($LASTEXITCODE -ne 0) {
+    if ((Invoke-Programm 'npm.cmd' @('audit', '--audit-level=high')) -ne 0) {
         # Bewusst KEIN Abbruch: ein neues High-Advisory fuer
         # gepinnte Dependencies erscheint ausserhalb der Kontrolle des
         # Installierenden und darf eine fertig gebaute, funktionierende
@@ -268,10 +294,12 @@ if ($Online) {
 }
 
 $SbomFile = Join-Path $LogDir ("sbom-{0}.json" -f (Get-Date -Format 'yyyy-MM-dd'))
-& npm sbom --sbom-format cyclonedx --sbom-type application | Out-File -FilePath $SbomFile -Encoding utf8
+$Sbom = & npm.cmd sbom --sbom-format cyclonedx --sbom-type application
 if ($LASTEXITCODE -ne 0) {
     Stop-WithError 'SBOM-Erzeugung fehlgeschlagen.'
 }
+# Ohne Kennung am Dateianfang, sonst lehnen strenge JSON-Leser die Datei ab.
+[System.IO.File]::WriteAllLines($SbomFile, [string[]]$Sbom, (New-Object System.Text.UTF8Encoding $false))
 Write-Log "  SBOM (CycloneDX) geschrieben: $SbomFile"
 
 $VendorModels = Join-Path $RepoDir 'vendor\models'
@@ -279,17 +307,17 @@ if (Test-Path $VendorModels) {
     $ModelsDir = Join-Path $AppSupport 'models'
     New-Item -ItemType Directory -Force -Path $ModelsDir | Out-Null
     foreach ($Model in Get-ChildItem -Path $VendorModels -Filter '*.bin') {
-        $Expected = $Checksums.modelle.($Model.Name)
-        if ([string]::IsNullOrEmpty($Expected)) {
+        $Expected = Get-Hinterlegt 'modelle' $Model.Name
+        if ($Expected -eq '') {
             Write-Log "  Hinweis: $($Model.Name) ist nicht in checksums.json gelistet und wird ignoriert."
             continue
         }
         $Target = Join-Path $ModelsDir $Model.Name
-        if ((Test-Path $Target) -and ((Get-Sha256 $Target) -eq $Expected.ToLowerInvariant())) {
+        if ((Test-Path $Target) -and ((Get-Sha256 $Target) -eq $Expected)) {
             Write-Log "  Modell $($Model.Name) bereits vorhanden und verifiziert: uebersprungen."
             continue
         }
-        if ((Get-Sha256 $Model.FullName) -ne $Expected.ToLowerInvariant()) {
+        if ((Get-Sha256 $Model.FullName) -ne $Expected) {
             Stop-WithError "SHA-256-Mismatch fuer Vendor-Modell $($Model.Name). Vendor-Stand neu erzeugen."
         }
         Write-Log "  Kopiere Modell $($Model.Name) in den App-Support-Ordner ..."

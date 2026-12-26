@@ -61,6 +61,11 @@ export interface EngineCallbacks {
    * (null: betroffen ist, was gerade lief).
    */
   readonly onVerlust: (sitzung: number | null) => void;
+  /** Die Engine ist abgestuerzt und startet neu; bis `onWiederBereit` geht Ton verloren. */
+  readonly onNeustart: () => void;
+  readonly onWiederBereit: () => void;
+  /** Ton, der beim Abschluss einer Aufnahme noch zu verschriften ist. */
+  readonly onRueckstand: (restMs: number) => void;
   /** Fataler, nicht mehr behebbarer Engine-Fehler (Katalog-UI-Meldung). */
   readonly onFatal: (message: string) => void;
 }
@@ -74,6 +79,8 @@ export const DEFAULT_ENGINE_TUNING = {
 } as const;
 
 const MAX_RESTARTS = 3;
+/** Laeuft eine Frist so viel zu spaet ab, lag ein Ruhezustand dazwischen. */
+const SCHLAF_TOLERANZ_MS = 10_000;
 
 interface PendingSegment {
   resolve: (result: Result<TranscriptEvent | null, string>) => void;
@@ -198,7 +205,9 @@ export class WhisperEngineManager {
           });
         }
         this.post({ type: 'reset', sitzung: this.sitzung });
-        this.settleStart(ok(undefined));
+        if (!this.settleStart(ok(undefined))) {
+          this.callbacks.onWiederBereit();
+        }
         return;
       case 'init-error':
         this.logger.error(`Engine-Initialisierung fehlgeschlagen: ${event.message}`);
@@ -236,6 +245,7 @@ export class WhisperEngineManager {
       }
       case 'fortschritt':
         this.meldeFortschritt();
+        this.callbacks.onRueckstand(event.restMs);
         return;
       case 'verlust':
         this.meldeFortschritt();
@@ -284,6 +294,7 @@ export class WhisperEngineManager {
     this.logger.info(
       `Starte Whisper-Engine neu (Versuch ${String(this.restarts)}/${String(MAX_RESTARTS)}).`,
     );
+    this.callbacks.onNeustart();
     this.spawnAndInit();
   }
 
@@ -352,7 +363,13 @@ export class WhisperEngineManager {
       };
       const fortschritt = (): void => {
         clearTimeout(frist);
+        const gestellt = Date.now();
         frist = setTimeout(() => {
+          if (Date.now() - gestellt > stillstandMs + SCHLAF_TOLERANZ_MS) {
+            // Der Rechner hat geschlafen, die Engine also auch: neue Frist.
+            fortschritt();
+            return;
+          }
           this.logger.error(
             `Die Whisper-Engine steht seit ${String(stillstandMs)} ms still, das Warten endet.`,
           );

@@ -130,6 +130,25 @@ test('Diktat-Flow: Hotkey registriert, Clipboard-Zustellung, Paste-Mock, Wiederh
     // wiederhergestellt: das Transkript verlaesst die Zwischenablage.
     await expect.poll(() => readClipboard(app), { timeout: 10_000 }).toBe('VORHERIGER-INHALT');
 
+    // Dasselbe mit einem Bild: Auch das kommt zurueck, nicht nur Text.
+    const arten = (): Promise<string[]> =>
+      app.evaluate(async ({ clipboard }) =>
+        (await clipboard.read()).flatMap((eintrag) => [...eintrag.types]),
+      );
+    await app.evaluate(({ clipboard, ClipboardItem, nativeImage }) => {
+      const png = nativeImage
+        .createFromBitmap(Buffer.alloc(16 * 16 * 4, 200), { width: 16, height: 16 })
+        .toPNG();
+      return clipboard.write([
+        new ClipboardItem({ 'image/png': new Blob([Uint8Array.from(png)], { type: 'image/png' }) }),
+      ]);
+    });
+    expect(await arten()).toContain('image/png');
+    expect((await bridge.runResult(transcript)).pasted).toBe(true);
+    expect(await readClipboard(app)).toBe(transcript);
+    await expect.poll(arten, { timeout: 10_000 }).toContain('image/png');
+    expect(await readClipboard(app)).toBe('');
+
     // Die UI zeigt das letzte Transkript samt Kopieren-Knopf (Resilienz).
     await expect(window.getByTestId('last-transcript')).toContainText(transcript);
     await expect(window.getByTestId('copy-last-transcript')).toBeVisible();
@@ -148,7 +167,7 @@ test('Diktat-Flow: Hotkey registriert, Clipboard-Zustellung, Paste-Mock, Wiederh
 
     // Kein Paste-Versuch: Zaehler unveraendert, Text bleibt liegen (kein
     // Restore), damit er manuell eingefuegt werden kann.
-    expect(await bridge.pasteCalls()).toBe(1);
+    expect(await bridge.pasteCalls()).toBe(2);
     expect(await readClipboard(app)).toBe('Zweiter Diktattext ohne Freigabe.');
     await new Promise((resolve) => setTimeout(resolve, 1500));
     expect(await readClipboard(app)).toBe('Zweiter Diktattext ohne Freigabe.');

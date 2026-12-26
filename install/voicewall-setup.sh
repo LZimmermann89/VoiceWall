@@ -219,14 +219,19 @@ if [ -f "${DEPS_MARKER}" ] && [ "$(cat "${DEPS_MARKER}")" = "${LOCK_SHA}" ] && [
 else
   # Niemals --omit=optional: die prebuilt Plattform-Binaries (Whisper) kommen
   # als optionalDependencies mit os/cpu-Gate.
+  INSTALLIERT="nein"
   if [ -d "${REPO_DIR}/vendor/npm-cache" ]; then
-    log "  Vendor-Cache gefunden: npm ci --offline --cache vendor/npm-cache --prefer-offline ..."
-    npm ci --offline --cache "${REPO_DIR}/vendor/npm-cache" --prefer-offline >>"${LOG_FILE}" 2>&1 ||
-      fail "npm ci (offline) fehlgeschlagen. Vendor-Cache unvollstaendig? Mit Internet erneut versuchen oder Vendor-Stand neu erzeugen (Details im Log)."
-  else
-    log "  Kein Vendor-Cache: npm ci (online gegen die npm-Registry) ..."
+    log "  Vendor-Cache gefunden: npm ci --offline --cache vendor/npm-cache ..."
+    if npm ci --offline --cache "${REPO_DIR}/vendor/npm-cache" >>"${LOG_FILE}" 2>&1; then
+      INSTALLIERT="ja"
+    else
+      log "  Der Vendor-Cache passt nicht zu dieser Fassung von VoiceWall: weiter ueber das Internet."
+    fi
+  fi
+  if [ "${INSTALLIERT}" = "nein" ]; then
+    log "  npm ci (online gegen die npm-Registry) ..."
     npm ci >>"${LOG_FILE}" 2>&1 ||
-      fail "npm ci fehlgeschlagen. Internetverbindung pruefen oder Vendor-Cache bereitstellen (Details im Log)."
+      fail "npm ci fehlgeschlagen (Details im Log). Bitte die Internetverbindung pruefen. Ohne Internet braucht es einen Vendor-Stand, der mit genau dieser Fassung erzeugt wurde (node scripts/prepare-vendor.mjs --platform ${OS_NAME}-${ARCH_NAME})."
   fi
   printf '%s' "${LOCK_SHA}" >"${DEPS_MARKER}"
   log "  npm ci abgeschlossen, Marker geschrieben."

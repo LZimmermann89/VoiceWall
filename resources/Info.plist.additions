@@ -17,6 +17,6 @@
 <plist version="1.0">
   <dict>
     <key>NSMicrophoneUsageDescription</key>
-    <string>VoiceWall nutzt das Mikrofon ausschliesslich lokal auf diesem Rechner fuer die Umwandlung Ihrer Sprache in Text. Es werden keine Audiodaten gespeichert oder an einen Server uebertragen.</string>
+    <string>VoiceWall nutzt das Mikrofon ausschließlich lokal auf diesem Rechner für die Umwandlung Ihrer Sprache in Text. Es werden keine Audiodaten gespeichert oder an einen Server übertragen.</string>
   </dict>
 </plist>

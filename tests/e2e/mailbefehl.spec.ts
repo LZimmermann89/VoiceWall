@@ -46,6 +46,7 @@ interface MailBridge {
 }
 
 const SCHALTER_AUS: Record<string, boolean> = {
+  zeichensetzung: true,
   fuellwoerterEntfernen: true,
   wortdopplungenEntfernen: false,
   sprachkommandos: false,
@@ -137,6 +138,40 @@ test('Mail-Befehl: unbekannter Empfaenger bereitet nichts vor und fuegt nichts e
     expect(normal.zielId).toBeNull();
     expect(normal.pasted).toBe(true);
     expect(await api.devGetPasteCalls()).toBe(2);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Mail-Befehl: ein langer Text liegt ganz in der Zwischenablage, die Mail oeffnet ohne ihn', async () => {
+  const { app, window } = await launchApp({ withCompany: true, withConsent: true });
+  try {
+    // Kein echtes Mailprogramm: Der Test haelt nur fest, was es bekaeme.
+    await app.evaluate(({ shell }) => {
+      const merker = globalThis as { __mails?: string[] };
+      merker.__mails = [];
+      shell.openExternal = (url: string) => {
+        merker.__mails?.push(url);
+        return Promise.resolve();
+      };
+    });
+    const mails = (): Promise<string[]> =>
+      app.evaluate(() => (globalThis as { __mails?: string[] }).__mails ?? []);
+    const api = bridge(window);
+    await api.saveKontakte({ kontakte: [{ name: 'Lars', adresse: 'lars@beispiel.de' }] });
+    await api.setAufbereitung({ ...SCHALTER_AUS, mailbefehl: true });
+
+    const kurz = await api.devRunTargetedResult(
+      'Verfasse eine Mail an Lars mit folgendem Text: Bitte um Rückruf',
+    );
+    expect(kurz).toEqual({ zielId: 'mail', pasted: false, message: null });
+    expect(await mails()).toEqual(['mailto:lars@beispiel.de?body=Bitte%20um%20R%C3%BCckruf']);
+
+    const satz = 'Über größere Mengen sprechen wir später. ';
+    const lang = satz.repeat(60).trim();
+    await api.devRunTargetedResult(`Verfasse eine Mail an Lars mit folgendem Text: ${lang}`);
+    expect((await mails())[1]).toBe('mailto:lars@beispiel.de');
+    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(lang);
   } finally {
     await app.close();
   }
